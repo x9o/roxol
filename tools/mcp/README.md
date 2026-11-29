@@ -87,7 +87,7 @@ For a stable URL, use a named tunnel pointing at the same loopback address. For 
 | `find_items` | Find limiteds by ID, name, or acronym in the Rolimon's and RoUtility item feeds. Results include asset or bundle kind. |
 | `search_limiteds` | Filter and rank Rolimon's Limited assets and bundles by price, demand, trend, liquidity, historical change, or discount to Value. Returns the metric used for each rank and recent sale evidence. |
 | `search_trade_ads` | Search Rolimon's and RoUtility trade ads together by exact offered or requested items, upgrade or downgrade tag, basket Value, and ad age. Returns advertiser details and a source link. |
-| `get_item_stats` | Provider-specific snapshots with RAP, assigned Value, demand, trend, flags, supply where published, and Roblox Best Price. RoUtility's `usdEstimate` and `priceBasis` are provider estimates. |
+| `get_item_stats` | Provider snapshots with RAP, assigned Value, demand, trend, flags, supply where published, Roblox Best Price, and active reseller listing depth. RoUtility's `usdEstimate` and `priceBasis` are provider estimates. |
 | `get_trade_context` | Whole-trade evidence with both baskets, RAP and Value totals, recent market activity, shared proof posts, and optional copy history. |
 | `get_market_history` | Choose `rolimons_sales` for tracked sales with pre- and post-sale RAP, `rolimons_value_changes` for dated Value changes, or `roblox_resale` for daily prices, volume, and current Roblox resale RAP. |
 | `get_trade_observations` | One RoUtility page of 20 records, with both baskets, copy identifiers where published, observed timestamps, RAP, Value and the provider's `inferred` flag. These are ownership-transfer observations with unknown trade completion and side payments. |
@@ -98,6 +98,17 @@ For a stable URL, use a named tunnel pointing at the same loopback address. For 
 Numeric IDs are decimal strings. Item tools default to `asset` and also accept `bundle` where a provider supports it. History and proof pages start at 1, default to 20 records, and accept up to 50 per page. Roblox daily history covers up to 180 returned days. Rolimon's may report more tracked sales than its page includes. Live provider data can shift between page requests. Amounts are in Robux except for fields that explicitly name another currency. A JSON `null` marks an unreported field. Per-source statuses distinguish absent items and unsupported coverage from upstream failures.
 
 The Node process and the extension run independent instances of the same public data layer. The layer deduplicates in-flight calls, caps concurrent upstream requests at four, times requests out, and caches snapshots for up to five minutes. The extension's Marketplace Value row and MCP item lookups use the same RoUtility item feed reader. RoUtility trade pages use a two-minute cache. Requests to the three providers omit cookies. The MCP process can start without a browser, Discord session, or Roblox session. It exposes no trading actions.
+
+### Item stats and reseller depth
+
+Call `get_item_stats` with `{"id":"398674411"}` for an asset or add `"kind":"bundle"` for a bundle ID. The `robloxResellerDepth` object includes:
+
+- `listings` gives up to 20 active asking prices in Robux, cheapest first. Different copies at the same price appear as separate rows.
+- `totalActiveListings` counts unique listed copies across all Roblox reseller pages. `listingsBelowValue` counts all asks strictly below the assigned Value in `rolimons.data.value`. Items without assigned Value return `null` for that comparison.
+- `checkedAt` records when the last usable page was retrieved in UTC. A cached response retains that timestamp. Successful scans are cached for 30 seconds.
+- `status`, `source`, and `pagesFetched` describe coverage. A complete scan can return zero listings. If Roblox fails, the cursor loops, or the scan hits its 100-page or 25-second limit, `partial` returns the cheapest observed asks and both counts are `null`. `unavailable` means no usable page was retrieved.
+
+Roblox pages can change during a scan. Compare the asking prices with recent completed sales and use repeated snapshots to assess whether asks are moving down. Roblox's collectible reseller endpoint works for assets and bundles with a collectible ID. For an asset without one, Roxol tries the legacy reseller endpoint, which can require authentication.
 
 ### Search trade ads
 
@@ -223,6 +234,10 @@ node --test tools/overpay/*.test.mjs
 ```
 
 The MCP integration test uses an HTTP client and server with fixture provider responses and a reviewed proof fixture. It verifies Discord caption search and pagination, screenshot extraction, both baskets, fee math, lookups by either side and face equivalents, and reload of both Discord and legacy screenshot index entries. It also covers empty results, invalid responses, network failures, HTTP 403, timeouts, HTTP 429, and missing credentials.
+
+Item stats fixtures cover the 20-price limit, sorted prices, duplicate copies across pages, exact market-wide counts, strict comparison to assigned Value, cached timestamps, and partial, empty, unvalued, and unavailable results.
+
+Live MCP calls scanned all reseller pages for Perfectly Legitimate Business Hat, Black Iron Antlers, and the Super Super Happy Face bundle. The hat returned 291 active listings, with 30 below assigned Value across the full scan.
 
 Trade ad fixtures cover both providers, matching by IDs, names and acronyms, repeated copies, tags, Value and age bounds, source links, Roblox trade-page links, and combined snapshot pagination. They also check that Rolimon's matches survive a RoUtility outage and that a scan limit is reported. A live MCP check retrieved 203 Rolimon's and 18 RoUtility upgrade ads in one snapshot, verified newest-first order through all five pages, and confirmed a follow-up item filter.
 

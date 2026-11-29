@@ -72,6 +72,8 @@ Sign in and open Roblox **Trades**. Roxol adds comparisons to the trade lists, t
 
 Roxol's Model Context Protocol (MCP) server gives ChatGPT live market lookups from Roblox, Rolimon's, and RoUtility. It also searches the `value-requests` channel in Rolimon's official Discord directly for proofed trades. It runs separately from the browser extension. For trade comparisons, give it both offers and any Robux on each side. A private Roblox trade ID alone is insufficient.
 
+Ask for an item's reseller depth to see its 20 cheapest active asking prices, total listings, and how many are below assigned Rolimon's Value. [Item stats and reseller depth](tools/mcp/README.md#item-stats-and-reseller-depth)
+
 Use `search_trade_ads` to search Rolimon's and RoUtility together by offered or requested item, upgrade or downgrade tag, basket Value, and ad age. Results include the advertiser's username and a direct Roblox trade-page link where available. Ask ChatGPT to compare promising matches with Roxol's item statistics and completed-trade proofs. [Trade ad search](tools/mcp/README.md#search-trade-ads)
 
 | What you can ask for | What Roxol can retrieve |

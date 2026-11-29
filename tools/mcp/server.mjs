@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { copyHistory, findItems, itemStats, history, tradeObservations, tradeProofs } from "./data.mjs";
+import { copyHistory, findItems, getItemStats, history, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
 import { createFaceAliases, loadProofs, proofAttachment, proofOrigin } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
@@ -46,8 +46,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
     z.strictObject({ query, limit }), findItems);
   register("search_limiteds", "Rank Roblox Limiteds by assigned Rolimon's Value, RAP, Roblox lowest resale ask, demand, 7- or 30-day sales volume, measured Value or RAP change, or discount to Value. Filter by price, demand, trend, gear, projected status, volume, change direction or minimum discount. Value change rankings use Rolimon's shared changelog when it covers the requested window. Returns recent sale evidence and the inputs to each rank. Check scope.changeGaps and scope.nextCandidateOffset for incomplete coverage. If scope.retryAt is set, rerun the same page at or after that UTC time.",
     searchLimitedsInput, searchLimiteds);
-  register("get_item_stats", "Get public item statistics by provider, including RAP, assigned Value, demand, supply and best price where available.",
-    z.strictObject(target), itemStats);
+  register("get_item_stats", "Get public item statistics by provider, including RAP, assigned Value, demand, supply, Roblox Best Price, and Roblox reseller depth. robloxResellerDepth includes the 20 cheapest active asking prices, total active listings, the count strictly below assigned Rolimon's Value, and the retrieval timestamp. Check its status for incomplete scans and null counts.",
+    z.strictObject(target), getItemStats);
   register("search_trade_ads", "Search both Rolimon's and RoUtility live trade ads in one call. Offered and requested are from the advertiser's perspective. Filter by exact items, Upgrade/Downgrade request tag, item basket Value (Rolimon's RAP for unvalued items), and age. Results are merged newest first. When sharing a match, show the Roblox username when available and use tradeUrl for the Roblox trade-page link. Check sources and partial for coverage. Reuse snapshotId and the same filters and limit for later pages. Use item IDs with get_trade_context or get_trade_proofs for supporting evidence.",
     searchTradeAdsInput, searchTradeAds);
   register("get_trade_context", `Gather market statistics, sales and proofed trades from the ${proofOrigin.name} for an entire Roblox Limiteds trade, with optional tracked ownership for identified copies. Give and receive are from your perspective. Provide both baskets for nominal received-minus-given RAP and Value. A trade ID alone requires a signed-in Roblox session. Proof screenshot links are in proofs[postId].discord.attachmentLinks. ` + proofLinkInstructions,

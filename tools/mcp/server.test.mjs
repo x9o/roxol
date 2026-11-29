@@ -18,6 +18,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const biaPostIds = Array.from({ length: 31 }, (_, index) => String(1450000000000000000n + BigInt(index)));
   const uaid = "9007199254740993";
   const collectibleInstanceId = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b3f9";
+  const bundleCollectibleId = "5cd2e1f8-8919-4e64-97d3-0f26093ab9a6";
+  const biaCollectibleId = "0b8b736f-cf2e-45df-862b-0d6a6a6696ea";
+  const resellerRow = (index, price) => ({
+    collectibleItemInstanceId: `00000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+    seller: { name: "ignored" }, price,
+  });
+  const resellerCursor = "page +/2";
   const proofToken = "fixture-token";
   const postId = "1450000000000000000";
   const link = `https://discord.com/channels/415246288779608064/535250426061258753/${postId}`;
@@ -167,7 +174,33 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/v1/catalog/items/details") return Response.json({ data: [{
       itemType: "Asset", id: assetId, name: "Silver King of the Night", recentAveragePrice: 10001, isLimited: true,
     }] });
-    if (url.pathname.endsWith("/details")) return Response.json({ CollectibleItemDetails: { CollectibleLowestResalePrice: 12200 } });
+    if (url.pathname.endsWith("/resellers")) {
+      assert.equal(url.searchParams.get("limit"), "100");
+      const cursor = url.searchParams.get("cursor");
+      if (url.pathname.includes(collectibleInstanceId)) {
+        if (!cursor) return Response.json({
+          data: Array.from({ length: 100 }, (_, index) => resellerRow(index, 11970 + index)).reverse(),
+          nextPageCursor: resellerCursor,
+        });
+        assert.equal(cursor, resellerCursor);
+        return Response.json({ data: [resellerRow(0, 11970), resellerRow(100, 11969), resellerRow(101, 15000)],
+          nextPageCursor: null });
+      }
+      if (url.pathname.includes(biaCollectibleId)) return cursor ? new Response(null, { status: 429 })
+        : Response.json({ data: [resellerRow(10, 10900)], nextPageCursor: resellerCursor });
+      if (url.pathname.includes(bundleCollectibleId)) return Response.json({ data: [], nextPageCursor: null });
+      if (url.pathname === "/v1/assets/9/resellers") {
+        return Response.json({ data: [{ userAssetId: 123, price: 5000 }], nextPageCursor: null });
+      }
+      return new Response(null, { status: 401 });
+    }
+    if (url.pathname.endsWith("/details")) return Response.json({
+      CollectibleItemDetails: { CollectibleLowestResalePrice: 12200 },
+      ...(url.pathname === `/v2/assets/${assetId}/details` ? { CollectibleItemId: collectibleInstanceId } : {}),
+      ...(url.pathname === `/v2/assets/${biaId}/details` ? { CollectibleItemId: biaCollectibleId } : {}),
+      ...(url.pathname === "/v1/bundles/12345/details"
+        ? { collectibleItemDetail: { collectibleItemId: bundleCollectibleId } } : {}),
+    });
     if (url.pathname.startsWith("/item/")) return new Response(null, { status: 403 });
     if (url.pathname.startsWith("/item-value-changes/")) {
       return new Response(`var value_changes = [[1763769600,"${assetId}",1,1,13000,12000]];`);
@@ -265,7 +298,38 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(stats.rolimonsDailySales.httpStatus, 403);
   assert.equal(urls.filter((url) => url.includes("/itemdetails")).length, 1);
   assert.equal(urls.filter((url) => url.includes("/api/public/items")).length, 1);
-  assert.deepEqual((await call("get_item_stats", { id: assetId })).rolimons, stats.rolimons);
+  const depth = stats.robloxResellerDepth;
+  assert.ok(Date.parse(depth.checkedAt) > 0);
+  assert.deepEqual(depth, {
+    source: `https://apis.roblox.com/marketplace-sales/v1/item/${collectibleInstanceId}/resellers`,
+    status: "ok", checkedAt: depth.checkedAt, pagesFetched: 2, totalActiveListings: 102, listingsBelowValue: 31,
+    listings: Array.from({ length: 20 }, (_, index) => ({ price: 11969 + index })),
+  });
+  assert.deepEqual(await call("get_item_stats", { id: assetId }), stats);
+  assert.equal(urls.filter((url) => url.startsWith(depth.source)).length, 2);
+  const [partialStats, bundleStats, unvaluedStats, unknownStats] = await Promise.all([
+    call("get_item_stats", { id: biaId }),
+    call("get_item_stats", { id: "12345", kind: "bundle" }),
+    call("get_item_stats", { id: "9" }),
+    call("get_item_stats", { id: "777" }),
+  ]);
+  const partialDepth = partialStats.robloxResellerDepth;
+  assert.equal(partialDepth.status, "partial");
+  assert.equal(partialDepth.httpStatus, 429);
+  assert.ok(Date.parse(partialDepth.checkedAt) > 0);
+  assert.deepEqual(partialDepth.listings, [{ price: 10900 }]);
+  assert.equal(partialDepth.totalActiveListings, null);
+  assert.equal(partialDepth.listingsBelowValue, null);
+  const bundleDepth = bundleStats.robloxResellerDepth;
+  assert.ok(bundleDepth.source.includes(bundleCollectibleId));
+  assert.equal(bundleDepth.totalActiveListings, 0);
+  assert.equal(bundleDepth.listingsBelowValue, 0);
+  assert.deepEqual(bundleDepth.listings, []);
+  assert.equal(unvaluedStats.robloxResellerDepth.totalActiveListings, 1);
+  assert.equal(unvaluedStats.robloxResellerDepth.listingsBelowValue, null);
+  assert.equal(unknownStats.robloxResellerDepth.status, "unavailable");
+  assert.equal(unknownStats.robloxResellerDepth.checkedAt, null);
+  assert.equal(unknownStats.robloxResellerDepth.totalActiveListings, null);
 
   const ads = (args) => call("search_trade_ads", args);
   const first = await ads({ direction: "upgrade", limit: 1 });

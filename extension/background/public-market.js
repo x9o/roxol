@@ -126,9 +126,10 @@ const RoxolPublicMarket = (() => {
     const url = bundle ? `https://catalog.roblox.com/v1/bundles/${item.id}/details`
       : `https://economy.roblox.com/v2/assets/${item.id}/details`;
     const lowestPrice = bundle ? salesCore.bundle_lowest_price : salesCore.asset_lowest_price;
+    const collectibleIdOf = bundle ? salesCore.bundle_collectible_id : salesCore.asset_collectible_id;
     return cached(listingCache, key) || remember(listingCache, key,
       request(url).then(({ data, status }) => data
-        ? { price: amount(lowestPrice(data)), source: url, checkedAt: Date.now() }
+        ? { price: amount(lowestPrice(data)), collectibleId: collectibleIdOf(data), source: url, checkedAt: Date.now() }
         : { status: "unavailable", httpStatus: status, source: url })
         .catch(() => ({ status: "unavailable" })), 240, 60_000);
   }

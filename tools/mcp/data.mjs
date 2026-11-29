@@ -3,6 +3,7 @@ import targets from "../../extension/shared/market_targets.js";
 import valuation from "../../extension/shared/trade-valuations.js";
 import vendor from "../../extension/vendor/nevos/rolimons_item_details.js";
 import { proofOrigin } from "./proofs.mjs";
+import { resellerDepth } from "./reseller-depth.mjs";
 
 const { request, cached, remember, itemTTL, utilityFeed, readUtility } = market;
 const { keyOf, idOf, copyIdOf, rolimonsSalesUrl } = targets;
@@ -57,10 +58,16 @@ export async function findItems({ query, limit, kind, exact = false }) {
   };
 }
 
-export async function itemStats(item, detail = market.readDetails([item]).then(([row]) => row)) {
-  const [feed, utility, native, listing, dailySales] = await Promise.all([
-    market.readItemFeed(), item.kind === "asset" ? readUtility() : null,
-    detail, market.readBestListing(item), market.readDailySales(item),
+async function itemStats(item, detail, includeResellerDepth = false) {
+  const feedRequest = market.readItemFeed();
+  const bestListing = market.readBestListing(item);
+  const depth = includeResellerDepth && Promise.all([bestListing, detail, feedRequest]).then(([listing, native, feed]) => {
+    const id = copyIdOf(listing.collectibleId ?? native?.collectibleId);
+    return resellerDepth(item, id && !idOf(id) ? id : null, listing.source ?? catalog, feed?.get(keyOf(item))?.value);
+  });
+  const [feed, utility, native, listing, dailySales, resellerSnapshot] = await Promise.all([
+    feedRequest, item.kind === "asset" ? readUtility() : null,
+    detail, bestListing, market.readDailySales(item), depth,
   ]);
   const row = feed?.get(keyOf(item));
   const utilityRow = utility?.items?.get(item.id);
@@ -86,7 +93,12 @@ export async function itemStats(item, detail = market.readDetails([item]).then((
       ? unavailable(listing.source ?? (item.kind === "bundle" ? `https://catalog.roblox.com/v1/bundles/${item.id}/details`
         : `https://economy.roblox.com/v2/assets/${item.id}/details`), listing.httpStatus)
       : { ...observed(listing.source, listing.checkedAt), price: listing.price },
+    ...(resellerSnapshot ? { robloxResellerDepth: resellerSnapshot } : {}),
   };
+}
+
+export function getItemStats(item) {
+  return itemStats(item, market.readDetails([item]).then(([row]) => row), true);
 }
 
 export function itemStatsBatch(items) {
