@@ -120,6 +120,28 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       ]);
     }
     assert.equal(init.credentials, "omit");
+    if (url.origin === "https://routility.io" && url.pathname === "/api/ads/") {
+      const page = Number(url.searchParams.get("page"));
+      const offered = url.searchParams.get("offer_items");
+      const requested = url.searchParams.get("want_items");
+      const direction = url.searchParams.get("want_tags");
+      assert.equal(url.searchParams.has("offer_vmin"), false);
+      if (direction === "downgrade") return new Response(null, { status: 503 });
+      const sample = {
+        id: "5", created_at: now - 20, roblox_id: "99", roblox_username: "RoUtilityTrader",
+        offering: [{ asset_id: offered === "8765" ? "8765" : biaId, name: "Fixture" },
+          { asset_id: "robux-1", robux: 200 }],
+        looking_for: [{ asset_id: "9" }, { asset_id: "value-1", value: 44000 }, { type: "tag", tag: "upgrade" }],
+        offering_robux: 200, looking_robux: 0, offering_value: 1,
+      };
+      if (offered === "8765") return Response.json({ page, total: 10_000, ads: [sample] });
+      if (offered && offered !== biaId || requested && requested !== "9") return Response.json({ page, total: 0, ads: [] });
+      if (!offered && !requested && direction === "upgrade") {
+        const last = { ...sample, id: "older", created_at: now - 150 };
+        return Response.json({ page, total: 25, ads: page === 0 ? [sample] : [last] });
+      }
+      return Response.json({ page, total: 1, ads: [sample] });
+    }
     if (url.pathname === "/tradeads/v1/getrecentads") {
       return Response.json({ success: true, trade_ads: [
         [4, now - 30, 42, "FixtureTrader", { items: [Number(biaId), Number(biaId)], robux: 100 },
@@ -247,30 +269,54 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
 
   const ads = (args) => call("search_trade_ads", args);
   const first = await ads({ direction: "upgrade", limit: 1 });
-  assert.equal(first.total, 3);
+  assert.equal(first.total, 5);
   assert.equal(first.skippedAds, 1);
   assert.equal(first.hasMore, true);
-  assert.deepEqual(first.records.map(({ adId }) => adId), ["5"]);
-  assert.equal(first.records[0].requested.value, null);
+  assert.equal(first.sources.routility.pagesFetched, 2);
+  assert.equal(first.sources.routility.status, "ok");
+  assert.equal(first.sources.routility.matchedAds, 2);
+  const [roUtilityAd] = first.records;
+  assert.deepEqual(roUtilityAd, {
+    provider: "routility", adId: "5", username: "RoUtilityTrader", userId: "99",
+    offered: { items: [{ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }], robux: 200, value: 12000 },
+    requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }],
+      robux: 0, value: 22000, valueTarget: 44000 },
+    directions: ["upgrade"], requestedTags: ["upgrade"], postedAt: new Date((now - 20) * 1000).toISOString(),
+    ageSeconds: Math.floor(Date.parse(first.checkedAt) / 1000) - now + 20,
+    url: `https://routility.io/trade-ads?offer=${biaId}&want=9`, urlKind: "listing",
+  });
   const next = await ads({ direction: "upgrade", limit: 1, page: 2, snapshotId: first.snapshotId });
   assert.equal(next.checkedAt, first.checkedAt);
-  assert.deepEqual(next.records.map(({ adId }) => adId), ["4"]);
+  assert.deepEqual(next.records.map(({ provider, adId }) => [provider, adId]), [["rolimons", "5"]]);
+  assert.equal(next.records[0].requested.value, null);
   assert.equal(urls.filter((url) => url.endsWith("/tradeads/v1/getrecentads")).length, 1);
+  assert.equal(urls.filter((url) => url.startsWith("https://routility.io/api/ads/")).length, 2);
+  assert.equal((await ads({ direction: "downgrade", limit: 1, page: 2, snapshotId: first.snapshotId })).status,
+    "snapshot_query_mismatch");
   const exact = await ads({ offeredItems: [" BIA ", biaId], requestedItems: ["Other Limited"], direction: "upgrade",
     minOfferedValue: 24000, maxOfferedValue: 24000, minRequestedValue: 22000, maxRequestedValue: 22000,
     maxAgeSeconds: 60 });
   assert.equal(exact.hasMore, false);
   assert.deepEqual(exact.records, [{
-    adId: "4", username: "FixtureTrader", userId: "42", url: "https://www.rolimons.com/tradead/4",
+    provider: "rolimons", adId: "4", username: "FixtureTrader", userId: "42",
+    url: "https://www.rolimons.com/tradead/4", urlKind: "ad",
     postedAt: new Date((now - 30) * 1000).toISOString(), ageSeconds: Math.floor(Date.parse(exact.checkedAt) / 1000) - now + 30,
     offered: { items: Array(2).fill({ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }),
       robux: 100, value: 24000 },
     requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }], robux: 0, value: 22000 },
     directions: ["upgrade"], requestedTagIds: [5],
   }]);
-  assert.deepEqual((await ads({ maxAgeSeconds: 60, direction: "downgrade" })).records.map(({ adId }) => adId), ["5", "3"]);
+  const fallback = await ads({ maxAgeSeconds: 60, direction: "downgrade" });
+  assert.equal(fallback.partial, true);
+  assert.equal(fallback.sources.routility.httpStatus, 503);
+  assert.deepEqual(fallback.records.map(({ adId }) => adId), ["5", "3"]);
   assert.deepEqual((await ads({ direction: "downgrade", maxOfferedValue: 12000 })).records.map(({ adId }) => adId), ["5"]);
-  assert.deepEqual((await ads({ maxAgeSeconds: 60, offeredItems: [biaId] })).records.map(({ adId }) => adId), ["4"]);
+  assert.deepEqual((await ads({ maxAgeSeconds: 60, offeredItems: [biaId], requestedItems: ["9"], minOfferedValue: 12000 }))
+    .records.map(({ provider }) => provider), ["routility", "rolimons"]);
+  const limited = await ads({ offeredItems: ["8765"] });
+  assert.equal(limited.sources.routility.reason, "page_limit");
+  assert.equal(limited.sources.routility.pagesFetched, 10);
+  assert.equal(limited.total, 1);
   assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
   assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
   assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);

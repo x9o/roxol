@@ -86,7 +86,7 @@ For a stable URL, use a named tunnel pointing at the same loopback address. For 
 | --- | --- |
 | `find_items` | Find limiteds by ID, name, or acronym in the Rolimon's and RoUtility item feeds. Results include asset or bundle kind. |
 | `search_limiteds` | Filter and rank Rolimon's Limited assets and bundles by price, demand, trend, liquidity, historical change, or discount to Value. Returns the metric used for each rank and recent sale evidence. |
-| `search_trade_ads` | Search Rolimon's recent trade ads by exact offered or requested items, upgrade or downgrade tag, basket Value, and ad age. Returns advertiser details and the original ad link. |
+| `search_trade_ads` | Search Rolimon's and RoUtility trade ads together by exact offered or requested items, upgrade or downgrade tag, basket Value, and ad age. Returns advertiser details and a source link. |
 | `get_item_stats` | Provider-specific snapshots with RAP, assigned Value, demand, trend, flags, supply where published, and Roblox Best Price. RoUtility's `usdEstimate` and `priceBasis` are provider estimates. |
 | `get_trade_context` | Whole-trade evidence with both baskets, RAP and Value totals, recent market activity, shared proof posts, and optional copy history. |
 | `get_market_history` | Choose `rolimons_sales` for tracked sales with pre- and post-sale RAP, `rolimons_value_changes` for dated Value changes, or `roblox_resale` for daily prices, volume, and current Roblox resale RAP. |
@@ -101,7 +101,7 @@ The Node process and the extension run independent instances of the same public 
 
 ### Search trade ads
 
-Use `offeredItems` and `requestedItems` to match specific Limiteds on the advertiser's side of the trade. Each list accepts up to four decimal asset IDs, exact names, or acronyms. All entries on a side must match. Repeat an entry to require multiple copies. If an exact name or acronym matches multiple items, retry with the asset ID from the returned candidates. `direction` matches the advertiser's Rolimon's request tag. An ad may carry both tags.
+Each call searches both sources and merges the matches newest first. Use `offeredItems` and `requestedItems` to match specific Limiteds on the advertiser's side of the trade. Each list accepts up to four decimal asset IDs, exact names, or acronyms. All entries on a side must match. Repeat an entry to require multiple copies. If an exact name or acronym matches multiple items, retry with the asset ID from the returned candidates. `direction` matches the advertiser's request tag. An ad may carry both tags.
 
 ```json
 {
@@ -114,11 +114,13 @@ Use `offeredItems` and `requestedItems` to match specific Limiteds on the advert
 }
 ```
 
-`minOfferedValue`, `maxOfferedValue`, `minRequestedValue`, and `maxRequestedValue` are inclusive. Totals sum assigned Rolimon's Value with RAP as the fallback for unvalued items. Robux is reported separately as the gross amount on each side. A tag-only side or a basket with an item whose price is unknown has a `null` Value. A bound on that side excludes those ads.
+`minOfferedValue`, `maxOfferedValue`, `minRequestedValue`, and `maxRequestedValue` are inclusive. Both feeds use the same basket totals, based on Rolimon's assigned Value with Rolimon's RAP as the fallback. The tool reports gross Robux, and any RoUtility USD amount or advertiser Value target, separately. A side with no specific items or with an item whose price is unknown has a `null` Value. A bound on that side excludes those ads.
 
-The API supplies roughly the last three minutes of ads. `maxAgeSeconds` can narrow that window. Results are newest first and include the advertiser's username and user ID, both sides' item IDs and prices where available, Robux, request tags, the UTC posting timestamp, and the original ad URL. [Rolimon's trade ads](https://www.rolimons.com/trades)
+Results include the provider and ad ID, the Roblox username and user ID where published, both baskets, Robux, tags, and the UTC posting timestamp. `urlKind: "ad"` identifies a direct Rolimon's ad URL, and `urlKind: "listing"` identifies a RoUtility listing filtered by the ad's items. The provider and ad ID together identify a record. Cross-posts from different providers can appear separately. [Rolimon's trade ads](https://www.rolimons.com/trades) · [RoUtility trade ads](https://routility.io/trade-ads)
 
-`page` starts at 1 and `limit` defaults to 20, with a maximum of 50. `total` and `hasMore` refer to matches within the feed snapshot. To advance, reuse the same filters and `limit`, pass the returned `snapshotId`, and increment `page`. Ages are measured at the snapshot's `checkedAt` time. A snapshot expires after five minutes or when the server restarts. On `snapshot_expired`, start a new search without that ID.
+Rolimon's feed covers roughly three minutes. RoUtility can return older ads, and Roxol reads up to 10 RoUtility pages within an eight-second request budget. `maxAgeSeconds` narrows the search across both feeds. Check `sources` for each provider's status and match count. `partial: true` means a feed failed, reached a scan limit, or returned rows Roxol could not read. Matches from a working feed are still returned.
+
+`page` starts at 1 and `limit` defaults to 20, with a maximum of 50. `total` and `hasMore` refer to matches collected in the combined snapshot. To advance, reuse the same filters and `limit`, pass the returned `snapshotId`, and increment `page`. Ages are measured at the snapshot's `checkedAt` time. Roxol keeps up to 64 snapshots for five minutes. On `snapshot_expired` or `snapshot_query_mismatch`, start a new search without that ID.
 
 Use `get_item_stats` and `get_trade_proofs` with the returned asset IDs for supporting evidence. If the ad specifies both baskets, pass them to `get_trade_context` from your perspective. An ad describes a proposed trade. Completed-trade proofs provide evidence of past trades.
 
@@ -220,7 +222,7 @@ node --test tools/overpay/*.test.mjs
 
 The MCP integration test uses an HTTP client and server with fixture provider responses and a reviewed proof fixture. It verifies Discord caption search and pagination, screenshot extraction, both baskets, fee math, lookups by either side and face equivalents, and reload of both Discord and legacy screenshot index entries. It also covers empty results, invalid responses, network failures, HTTP 403, timeouts, HTTP 429, and missing credentials.
 
-Trade ad fixtures cover matching by IDs, names and acronyms, repeated copies, tags, Value and age bounds, unknown prices, the original link, and snapshot pagination. A live MCP check applied upgrade, Value, age, and item filters, retrieved two distinct pages from one snapshot, and opened an original ad URL.
+Trade ad fixtures cover both providers, matching by IDs, names and acronyms, repeated copies, tags, Value and age bounds, source links, and combined snapshot pagination. They also check that Rolimon's matches survive a RoUtility outage and that a scan limit is reported. A live MCP check retrieved 203 Rolimon's and 18 RoUtility upgrade ads in one snapshot, verified newest-first order through all five pages, and confirmed a follow-up item filter.
 
 Live checks against Black Iron Antlers covered item search, Rolimon's assigned Value and sale records, two RoUtility trade pages, and Roblox collectible resale history. A live Super Super Happy Face lookup also returned Roblox bundle resale history. Rolimon's item-profile request returned HTTP 403 during the Black Iron Antlers run. The tool reported that daily sales field as unavailable while returning data from the other sources.
 

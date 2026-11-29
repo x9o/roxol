@@ -3,12 +3,14 @@ import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 import { pageOf, rolimonsFeed } from "./data.mjs";
+import { readRoUtilityAds } from "./routility-trade-ads.mjs";
 
 const source = "https://api.rolimons.com/tradeads/v1/getrecentads";
 const { cached, remember, request, readItemFeed } = market;
 const { idOf } = targets;
 const tagIds = { upgrade: 5, downgrade: 6 };
 const current = new Map();
+const recentRolimons = new Map();
 const snapshots = new Map();
 const refreshMs = 15_000;
 const snapshotMs = 5 * 60_000;
@@ -20,7 +22,7 @@ const bound = z.number().int().nonnegative().optional();
 export const searchTradeAdsInput = z.strictObject({
   offeredItems: itemQueries.optional(),
   requestedItems: itemQueries.optional(),
-  direction: z.enum(["upgrade", "downgrade"]).optional().describe("Rolimon's request tag from the advertiser's perspective."),
+  direction: z.enum(["upgrade", "downgrade"]).optional().describe("Request tag from the advertiser's perspective."),
   minOfferedValue: bound,
   maxOfferedValue: bound,
   minRequestedValue: bound,
@@ -54,13 +56,17 @@ function parseAd(row) {
   const requested = parseSide(request);
   if (!adId || !userId || typeof username !== "string" || !username ||
       !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 8.64e12 || !offered || !requested) return null;
-  return { adId, userId, username, time: seconds * 1000, offered, requested };
+  return {
+    provider: "rolimons", adId, userId, username, time: seconds * 1000, offered, requested,
+    url: `https://www.rolimons.com/tradead/${adId}`, urlKind: "ad",
+  };
 }
 
-async function loadSnapshot() {
-  const [feed, items] = await Promise.all([request(source).catch(() => null), readItemFeed()]);
+async function readRolimonsAds() {
+  const feed = await request(source).catch(() => null);
   if (feed?.status !== 200 || feed.data?.success !== true || !Array.isArray(feed.data.trade_ads)) {
-    return { status: "unavailable", source, httpStatus: feed?.status };
+    return { status: "unavailable", source, ads: [], skippedAds: 0,
+      ...(feed ? { httpStatus: feed.status } : {}) };
   }
   const records = new Map();
   let skippedAds = 0;
@@ -69,16 +75,8 @@ async function loadSnapshot() {
     if (ad) records.set(ad.adId, ad);
     else skippedAds++;
   }
-  const snapshot = {
-    snapshotId: randomUUID(), checkedAt: Date.now(), items, skippedAds,
-    ads: [...records.values()].sort((a, b) => b.time - a.time ||
-      b.adId.length - a.adId.length || b.adId.localeCompare(a.adId)),
-  };
-  for (const [id, previous] of snapshots) {
-    if (snapshot.checkedAt - previous.checkedAt >= snapshotMs) snapshots.delete(id);
-  }
-  snapshots.set(snapshot.snapshotId, snapshot);
-  return snapshot;
+  return { source, ads: [...records.values()], skippedAds, status: skippedAds ? "partial" : "ok",
+    ...(skippedAds ? { reason: "invalid_ads" } : {}) };
 }
 
 const normalize = (term) => term.trim().toLowerCase();
@@ -121,13 +119,14 @@ function containsItems(ids, required) {
   return true;
 }
 
-function basket({ ids, robux }, catalog) {
+function basket({ ids, names, robux, usd, valueTarget }, catalog) {
   const items = ids.map((id) => {
     const entry = catalog?.get(`asset:${id}`);
-    return { id, kind: "asset", name: entry?.name ?? null, rap: entry?.rap ?? null, value: entry?.value ?? null };
+    return { id, kind: "asset", name: entry?.name ?? names?.get(id) ?? null, rap: entry?.rap ?? null, value: entry?.value ?? null };
   });
   const complete = items.length > 0 && items.every(({ value, rap }) => (value ?? rap) !== null);
-  return { items, robux, value: complete ? items.reduce((sum, { value, rap }) => sum + (value ?? rap), 0) : null };
+  return { items, robux, value: complete ? items.reduce((sum, { value, rap }) => sum + (value ?? rap), 0) : null,
+    ...(usd === undefined ? {} : { usd }), ...(valueTarget === undefined ? {} : { valueTarget }) };
 }
 
 function inRange(value, min, max) {
@@ -135,21 +134,17 @@ function inRange(value, min, max) {
     (max === undefined || value !== null && value <= max);
 }
 
-export async function searchTradeAds(args) {
-  const { offeredItems, requestedItems, direction, maxAgeSeconds, page, limit, snapshotId,
+function queryKey({ offeredItems, requestedItems, direction, maxAgeSeconds, limit,
+  minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue }) {
+  return JSON.stringify([offeredItems?.map(normalize), requestedItems?.map(normalize), direction, maxAgeSeconds, limit,
+    minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue]);
+}
+
+async function loadSnapshot(args, key) {
+  const { offeredItems, requestedItems, direction, maxAgeSeconds,
     minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue } = args;
-  const snapshot = snapshotId ? snapshots.get(snapshotId) :
-    await (cached(current, source) || remember(current, source, loadSnapshot(), 1, refreshMs));
-  if (!snapshot || (snapshotId && Date.now() - snapshot.checkedAt >= snapshotMs)) {
-    return { status: "snapshot_expired", source, snapshotId };
-  }
-  if (snapshot.status === "unavailable") return snapshot;
-  const { items, ads, checkedAt, skippedAds } = snapshot;
-  const metadata = {
-    source, snapshotId: snapshot.snapshotId, checkedAt: new Date(checkedAt).toISOString(),
-    adsScanned: ads.length, skippedAds,
-    catalog: { source: rolimonsFeed, status: items ? "ok" : "unavailable" },
-  };
+  const items = await readItemFeed();
+  const metadata = { catalog: { source: rolimonsFeed, status: items ? "ok" : "unavailable" } };
   const offerFilter = resolveItems(offeredItems, items);
   const requestFilter = resolveItems(requestedItems, items);
   if (offerFilter.unresolved.length || requestFilter.unresolved.length) {
@@ -159,22 +154,61 @@ export async function searchTradeAds(args) {
     return { ...metadata, status: "unavailable", reason: "catalog_unavailable" };
   }
 
+  const checkedAt = Date.now();
+  const oldestTime = maxAgeSeconds === undefined ? -Infinity : checkedAt - (maxAgeSeconds + 1) * 1000 + 1;
+  const [rolimons, routility] = await Promise.all([
+    cached(recentRolimons, source) || remember(recentRolimons, source, readRolimonsAds(), 1, refreshMs),
+    readRoUtilityAds({ offeredIds: offerFilter.ids, requestedIds: requestFilter.ids, direction, oldestTime }),
+  ]);
+  const sources = Object.fromEntries(Object.entries({ rolimons, routility }).map(([provider, { ads, ...info }]) =>
+    [provider, { ...info, adsScanned: ads.length, matchedAds: 0 }]));
+  if ([rolimons, routility].every(({ status }) => status === "unavailable")) {
+    return { ...metadata, status: "unavailable", sources };
+  }
+
   const matches = [];
-  for (const ad of ads) {
+  for (const ad of [...rolimons.ads, ...routility.ads]) {
     const ageSeconds = Math.max(0, Math.floor((checkedAt - ad.time) / 1000));
-    if ((maxAgeSeconds !== undefined && ageSeconds > maxAgeSeconds) ||
-        (direction && !ad.requested.tags.includes(tagIds[direction])) ||
+    const directions = Object.keys(tagIds).filter((tag) =>
+      ad.requested.tags.includes(ad.provider === "rolimons" ? tagIds[tag] : tag));
+    if (ad.time < oldestTime || (direction && !directions.includes(direction)) ||
         !containsItems(ad.offered.ids, offerFilter.ids) || !containsItems(ad.requested.ids, requestFilter.ids)) continue;
     const offered = basket(ad.offered, items);
     const requested = basket(ad.requested, items);
     if (!inRange(offered.value, minOfferedValue, maxOfferedValue) ||
         !inRange(requested.value, minRequestedValue, maxRequestedValue)) continue;
+    sources[ad.provider].matchedAds++;
     matches.push({
-      adId: ad.adId, username: ad.username, userId: ad.userId, offered, requested,
-      directions: Object.keys(tagIds).filter((tag) => ad.requested.tags.includes(tagIds[tag])),
-      requestedTagIds: ad.requested.tags,
-      postedAt: new Date(ad.time).toISOString(), ageSeconds, url: `https://www.rolimons.com/tradead/${ad.adId}`,
+      provider: ad.provider, adId: ad.adId, username: ad.username, userId: ad.userId, offered, requested, directions,
+      ...(ad.provider === "rolimons" ? { requestedTagIds: ad.requested.tags } : { requestedTags: ad.requested.tags }),
+      postedAt: new Date(ad.time).toISOString(), ageSeconds, url: ad.url, urlKind: ad.urlKind,
     });
   }
-  return { ...metadata, status: "ok", ...pageOf(matches, page, limit) };
+  matches.sort((a, b) => b.postedAt.localeCompare(a.postedAt) || a.provider.localeCompare(b.provider) ||
+    b.adId.length - a.adId.length || b.adId.localeCompare(a.adId));
+  const snapshotId = randomUUID();
+  for (const [id, snapshot] of snapshots) {
+    if (Date.now() - snapshot.checkedAt >= snapshotMs) snapshots.delete(id);
+  }
+  const snapshot = { key, checkedAt, snapshotId, matches, result: {
+    ...metadata, status: "ok", snapshotId, checkedAt: new Date(checkedAt).toISOString(), sources,
+    adsScanned: rolimons.ads.length + routility.ads.length, skippedAds: rolimons.skippedAds + routility.skippedAds,
+    partial: Object.values(sources).some(({ status }) => status !== "ok"),
+  } };
+  snapshots.set(snapshotId, snapshot);
+  if (snapshots.size > 64) snapshots.delete(snapshots.keys().next().value);
+  return snapshot;
+}
+
+export async function searchTradeAds(args) {
+  const { page, limit, snapshotId } = args;
+  const key = queryKey(args);
+  const snapshot = snapshotId ? snapshots.get(snapshotId) :
+    await (cached(current, key) || remember(current, key, loadSnapshot(args, key), 32, refreshMs));
+  if (!snapshot || (snapshotId && Date.now() - snapshot.checkedAt >= snapshotMs)) {
+    return { status: "snapshot_expired", snapshotId };
+  }
+  if (snapshot.status) return snapshot;
+  if (snapshot.key !== key) return { status: "snapshot_query_mismatch", snapshotId };
+  return { ...snapshot.result, ...pageOf(snapshot.matches, page, limit) };
 }
