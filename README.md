@@ -21,6 +21,14 @@ The browser toolbar and popup display Roxol's circular logo. If you update an ex
 
 ![Roxol extension popup with Roblox sign-in status, Open Trades, and feature switches](docs/screenshots/extension-popup.png)
 
+### Roblox account access
+
+Roxol is read-only with respect to your Roblox account. You use Roblox’s own controls to buy items, change account settings, or send, accept, decline, and cancel trades.
+
+Your browser attaches your Roblox session cookie to read requests sent to Roblox to check which account is signed in, load trade details, and check whether you can trade with another user. Roxol has no permission to access cookies through the extension API and never reads, copies, stores, or forwards the cookie itself. Public market lookups omit cookies. [Account and trade reads](extension/background/background.js) · [Trade eligibility check](extension/background/market.js) · [Public market requests](extension/background/public-market.js)
+
+Roblox makes its own enforcement decisions. Roxol’s read-only design cannot guarantee how Roblox will treat extension use.
+
 ## Marketplace
 
 Open a Limited in Roblox Marketplace to check its price, recent sales, and observed trades.
