@@ -698,7 +698,7 @@ const RoxolMarketUI = (() => {
     card = false, cardOverlay, nativeLabel, getBestPrice, onRap, linkValue = false,
     showValue = true, indicators = true, sales = true, projected = true,
   } = {}) {
-    const panel = element("div", `roxol-market roxol-item ${card ? "roxol-card" : "roxol-item-detail clearfix item-info-row-container"}`);
+    const panel = element("div", `roxol-market roxol-item ${card ? "roxol-card" : "roxol-item-detail"}`);
     panel.dataset.roxolItem = keyOf(item);
     panel.setAttribute("role", "group");
     panel.setAttribute("aria-label", "Roxol item information");
@@ -771,31 +771,37 @@ const RoxolMarketUI = (() => {
       if (sales) (cardOverlay || panel).append(actions);
       panel.hidden = !panel.childElementCount;
     } else {
-      const content = element("div", "row-content roxol-value-content");
-      if (showValue || indicators) {
-        panel.append(element("div", "font-header-1 text-subheader text-label row-label",
-          showValue ? "Value" : "Item indicators"));
+      function detailRow(label) {
+        const row = element("div", "clearfix item-info-row-container");
+        const content = element("div", "row-content roxol-value-content");
+        row.append(element("div", "font-header-1 text-subheader text-label row-label", label), content);
+        return { row, content };
       }
+
       if (showValue) {
+        const rolimon = detailRow("Rolimon Value");
         const amount = element("div", "roxol-native-value", value.figure.textContent);
         amount.title = value.row.title;
         amount.prepend(icon("rolimons"));
-        content.append(amount);
+        rolimon.content.append(amount);
+        panel.append(rolimon.row);
         if (item.kind === "asset") {
           void request("routility-value", { assetId: item.id }).then(({ value } = {}) => {
             if (!(value > 0)) return;
+            const routility = detailRow("RoUtility Value");
             const utility = element("div", "roxol-native-value roxol-routility-value", format(value));
-            utility.title = "RoUtility value";
-            const mark = icon("routility");
-            mark.alt = "RoUtility value";
-            utility.prepend(mark);
-            amount.after(utility);
+            utility.prepend(icon("routility"));
+            routility.content.append(utility);
+            rolimon.row.after(routility.row);
           });
         }
       }
-      if (indicators || projected) content.append(itemBadges(meta, dailySales, { indicators, projected }));
-      if (sales) content.append(actions);
-      panel.append(content);
+      if (indicators || projected || sales) {
+        const controls = detailRow(!showValue && indicators ? "Item indicators" : "");
+        if (indicators || projected) controls.content.append(itemBadges(meta, dailySales, { indicators, projected }));
+        if (sales) controls.content.append(actions);
+        panel.append(controls.row);
+      }
     }
 
     // A detail value row can still use the resolved RAP for its Best Price comparison.
