@@ -59,6 +59,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   let discordFailure = null;
   let visionRequests = 0;
   let imageStatus = "completed";
+  const now = Math.floor(Date.now() / 1000);
   t.mock.method(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "127.0.0.1") return originalFetch(input, init);
@@ -119,6 +120,16 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       ]);
     }
     assert.equal(init.credentials, "omit");
+    if (url.pathname === "/tradeads/v1/getrecentads") {
+      return Response.json({ success: true, trade_ads: [
+        [4, now - 30, 42, "FixtureTrader", { items: [Number(biaId), Number(biaId)], robux: 100 },
+          { items: [9], tags: [5] }],
+        [5, now - 30, 43, "TagTrader", { items: [Number(assetId)] }, { tags: [5, 6] }],
+        [3, now - 40, 44, "UnknownItemTrader", { items: [123] }, { items: [9], tags: [6] }],
+        [2, now - 120, 45, "OlderTrader", { items: [Number(biaId)] }, { items: [9], tags: [5] }],
+        [1, now, 46, "Malformed", { items: [null] }, { tags: [5] }],
+      ] });
+    }
     if (url.pathname === "/items/v1/faceassetbundlemap") {
       return Response.json({ face_asset_bundle_map: { "44444": 12345 } });
     }
@@ -192,7 +203,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 10);
+  assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   const proofChannelName = "`value-requests` channel in Rolimon's official Discord";
   assert.ok(client.getInstructions().includes(proofChannelName));
   for (const name of ["get_trade_proofs", "get_trade_context", "get_trade_proof_image"]) {
@@ -232,6 +244,36 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(urls.filter((url) => url.includes("/itemdetails")).length, 1);
   assert.equal(urls.filter((url) => url.includes("/api/public/items")).length, 1);
   assert.deepEqual((await call("get_item_stats", { id: assetId })).rolimons, stats.rolimons);
+
+  const ads = (args) => call("search_trade_ads", args);
+  const first = await ads({ direction: "upgrade", limit: 1 });
+  assert.equal(first.total, 3);
+  assert.equal(first.skippedAds, 1);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(first.records.map(({ adId }) => adId), ["5"]);
+  assert.equal(first.records[0].requested.value, null);
+  const next = await ads({ direction: "upgrade", limit: 1, page: 2, snapshotId: first.snapshotId });
+  assert.equal(next.checkedAt, first.checkedAt);
+  assert.deepEqual(next.records.map(({ adId }) => adId), ["4"]);
+  assert.equal(urls.filter((url) => url.endsWith("/tradeads/v1/getrecentads")).length, 1);
+  const exact = await ads({ offeredItems: [" BIA ", biaId], requestedItems: ["Other Limited"], direction: "upgrade",
+    minOfferedValue: 24000, maxOfferedValue: 24000, minRequestedValue: 22000, maxRequestedValue: 22000,
+    maxAgeSeconds: 60 });
+  assert.equal(exact.hasMore, false);
+  assert.deepEqual(exact.records, [{
+    adId: "4", username: "FixtureTrader", userId: "42", url: "https://www.rolimons.com/tradead/4",
+    postedAt: new Date((now - 30) * 1000).toISOString(), ageSeconds: Math.floor(Date.parse(exact.checkedAt) / 1000) - now + 30,
+    offered: { items: Array(2).fill({ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }),
+      robux: 100, value: 24000 },
+    requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }], robux: 0, value: 22000 },
+    directions: ["upgrade"], requestedTagIds: [5],
+  }]);
+  assert.deepEqual((await ads({ maxAgeSeconds: 60, direction: "downgrade" })).records.map(({ adId }) => adId), ["5", "3"]);
+  assert.deepEqual((await ads({ direction: "downgrade", maxOfferedValue: 12000 })).records.map(({ adId }) => adId), ["5"]);
+  assert.deepEqual((await ads({ maxAgeSeconds: 60, offeredItems: [biaId] })).records.map(({ adId }) => adId), ["4"]);
+  assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
+  assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
+  assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);
 
   for (const [series, key, value, total] of [
     ["rolimons_sales", "price", 12345, 1], ["rolimons_value_changes", "after", 12000, 1], ["roblox_resale", "volume", 4, 3],

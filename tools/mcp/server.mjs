@@ -11,6 +11,7 @@ import { createDiscordProofClient } from "./discord-proofs.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { tradeContext, tradeContextInput } from "./trade-context.mjs";
 import { searchLimiteds, searchLimitedsInput } from "./search-limiteds.mjs";
+import { searchTradeAds, searchTradeAdsInput } from "./trade-ads.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/).describe("Roblox ID as a decimal string");
 const collectibleInstanceId = z.string().trim().refine((value) => targets.copyIdOf(value) && !targets.idOf(value),
@@ -47,6 +48,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
     searchLimitedsInput, searchLimiteds);
   register("get_item_stats", "Get public item statistics by provider, including RAP, assigned Value, demand, supply and best price where available.",
     z.strictObject(target), itemStats);
+  register("search_trade_ads", "Search Rolimon's live recent trade ads (roughly the last three minutes). Offered and requested are from the advertiser's perspective. Filter by exact items, Upgrade/Downgrade request tag, item basket Value (RAP for unvalued items), and age. Results are open ads. Reuse snapshotId and the same filters and limit for later pages. Use item IDs with get_trade_context or get_trade_proofs for supporting evidence.",
+    searchTradeAdsInput, searchTradeAds);
   register("get_trade_context", `Gather market statistics, sales and proofed trades from the ${proofOrigin.name} for an entire Roblox Limiteds trade, with optional tracked ownership for identified copies. Give and receive are from your perspective. Provide both baskets for nominal received-minus-given RAP and Value. A trade ID alone requires a signed-in Roblox session. Proof screenshot links are in proofs[postId].discord.attachmentLinks. ` + proofLinkInstructions,
     tradeContextInput, (args) => tradeContext(args, proofs, readLiveProofs, proofOptions), { includeText: false });
   register("get_market_history", "Get one paginated series of Rolimon's tracked sales, assigned Value changes, or Roblox daily resale prices and volumes. Newest observations first. When Value history is rate_limited, retry at or after retryAt.",

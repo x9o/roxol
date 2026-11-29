@@ -153,7 +153,7 @@ export function readValueChangeLog() {
   return readChanges(changeLogCache, valueChangeLog, parseChangeLog, 1, 60_000);
 }
 
-function pageOf(rows, page, limit) {
+export function pageOf(rows, page, limit) {
   const offset = (page - 1) * limit;
   return { page, limit, total: rows.length, hasMore: offset + limit < rows.length, records: rows.slice(offset, offset + limit) };
 }
