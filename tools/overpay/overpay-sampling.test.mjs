@@ -104,42 +104,60 @@ test("partial pages do not replace a complete cache and cached rows still age ou
   assert.equal((await sample(rows, { unavailablePage: 1 })).status, "unavailable");
 });
 
-test("Marketplace fetches overpay directly from Nevos and preserves RoUtility trade history", async () => {
+test("Marketplace fetches Discord proofs and preserves RoUtility trade history", async () => {
   const scripts = await Promise.all([
-    "shared/market_targets.js", "shared/trade-valuations.js", "shared/item-overpay.js", "shared/proof-overpay.js",
+    "shared/market_targets.js", "shared/trade-valuations.js", "shared/item-overpay.js",
+    "shared/discord-proof-search.js", "shared/proof-overpay.js",
     "vendor/nevos/nte_sales_core.js", "vendor/nevos/rolimons_item_details.js", "background/rolimons.js",
     "background/public-market.js", "background/market.js",
   ].map((file) => readFile(new URL(`../../extension/${file}`, import.meta.url), "utf8")));
-  const saved = { nevosProofToken: "fixture-token" };
+  const saved = { discordProofToken: "fixture-token" };
   const urls = [];
   let currentTime = now;
+  let proofStatus = 200;
   const priceUrl = "https://api.rolimons.com/items/v3/itemdetails";
   const historyUrl = "https://routility.io/web/item-trades/101?kind=trade&range=all&limit=20&page=1";
-  const proofUrl = "https://nevos-extension.com/api/proofs/search/101";
+  const discordApi = "https://discord.com/api/v9/guilds/415246288779608064/messages/search";
+  const channel = "535250426061258753";
+  const imageUrl = `https://cdn.discordapp.com/attachments/${channel}/1500000000000000001/trade.png?ex=signed`;
+  const proofUrl = (content, offset = "0") => `${discordApi}?${new URLSearchParams({
+    channel_id: channel, content, offset, sort_by: "timestamp", sort_order: "desc",
+  })}`;
   class WorkerDate extends Date {
     static now() { return currentTime; }
   }
 
   function startWorker() {
     let listener;
+    let changeStorage;
     runInNewContext(scripts.join("\n"), {
-      Date: WorkerDate, AbortSignal, URL,
+      Date: WorkerDate, AbortSignal, URL, URLSearchParams, Blob, btoa,
       chrome: {
-        runtime: { id: "roxol", onMessage: { addListener: (handler) => { listener = handler; } } },
-        storage: { local: { get: async (key) => ({ [key]: saved[key] }) }, onChanged: { addListener() {} } },
+        runtime: { id: "roxol", onInstalled: { addListener() {} },
+          onMessage: { addListener: (handler) => { listener = handler; } } },
+        storage: { local: { get: async (key) => ({ [key]: saved[key] }) },
+          onChanged: { addListener: (handler) => { changeStorage = handler; } } },
       },
       fetch: async (url, init) => {
         urls.push(url);
-        if (url === proofUrl) {
-          assert.equal(init.method, "POST");
-          assert.equal(init.headers["X-NTE-Client"], "fixture-token");
+        if (url.startsWith(discordApi)) {
+          assert.equal(init.method, undefined);
+          assert.equal(init.headers.Authorization, saved.discordProofToken);
           assert.equal(init.credentials, "omit");
-          return Response.json({ item_id: 101, item_name: "Page item", count: 1, results: [{
-            id: "1500000000000000000", content: "Page item / 2x Small item\n1000 vs 1012",
-          }] });
+          assert.equal(init.redirect, "error");
+          if (proofStatus !== 200) return new Response(null, { status: proofStatus, headers: { "Retry-After": "60" } });
+          return Response.json({ total_results: url === proofUrl("PI") ? 26 : 1, messages: [[{
+            channel_id: channel, id: "1500000000000000000", content: "PI / 2x Small item\n1000 vs 1012",
+            attachments: [{ url: imageUrl, content_type: "image/png" }],
+          }]] });
+        }
+        if (url === imageUrl) {
+          assert.equal(init.headers.Authorization, undefined);
+          assert.equal(init.credentials, "omit");
+          return new Response(Uint8Array.of(0x89, 80, 78, 71, 13, 10, 26, 10));
         }
         if (url === priceUrl) return Response.json({ success: true, items: {
-          101: ["Page item", "", 60, 100, 100], 102: ["Other item", "", 110, -1, 110],
+          101: ["Page item", "PI", 60, 100, 100], 102: ["Other item", "", 110, -1, 110],
           103: ["Small item", "", 55, -1, 55],
         } });
         assert.equal(url, historyUrl);
@@ -151,26 +169,48 @@ test("Marketplace fetches overpay directly from Nevos and preserves RoUtility tr
         }] });
       },
     });
-    return (type = "overpay", message) => new Promise((resolve) => {
+    const read = (type = "overpay", message) => new Promise((resolve) => {
       assert.equal(listener({ type: `roxol:market-${type}`, assetId: "101", ...message },
         { id: "roxol", frameId: 0, url: "https://www.roblox.com/catalog/101/Item" }, resolve), true);
+    });
+    return Object.assign(read, {
+      changeToken(value) {
+        saved.discordProofToken = value;
+        changeStorage({ discordProofToken: { newValue: value } }, "local");
+      },
     });
   }
 
   const read = startWorker();
   const [first, second, history] = await Promise.all([read(), read(), read("trade-history", { page: 1 })]);
   assert.deepEqual([first.median, second.median], [12, 12]);
+  assert.equal(first.qualifyingProofCount, 1);
+  assert.equal(first.partial, false);
+  assert.equal(first.trades[0].attachments[0], imageUrl);
   assert.equal(history.prices[101].value, 100);
   assert.equal(history.prices[102].value, 110);
   assert.equal(history.trades[0].sideA[0].valueThen, 90);
-  assert.deepEqual(urls.toSorted(), [priceUrl, historyUrl, proofUrl].toSorted());
+  const proofUrls = [proofUrl("PI"), proofUrl("PI", "25"), proofUrl("Page item")];
+  assert.deepEqual(urls.toSorted(), [priceUrl, historyUrl, ...proofUrls].toSorted());
+  assert.match((await read("proof-image", { url: imageUrl })).src, /^data:image\/png;base64,/);
+  assert.equal((await read("proof-image", { url: imageUrl.replace("cdn.discordapp.com", "other.example") })).status, "unavailable");
   currentTime += 119_999;
   assert.equal((await read()).median, 12);
-  assert.equal(urls.length, 3);
+  assert.equal(urls.length, 6);
   currentTime++;
   assert.equal((await read()).median, 12);
-  assert.equal(urls.at(-1), proofUrl);
-  delete saved.nevosProofToken;
-  assert.equal((await startWorker()()).reason, "token-required");
-  assert.equal(urls.length, 4);
+  assert.deepEqual(urls.slice(-3), proofUrls);
+  read.changeToken("");
+  assert.equal((await read()).reason, "no_discord_token");
+  assert.equal(urls.length, 9);
+
+  read.changeToken("replacement-token");
+  proofStatus = 403;
+  assert.equal((await read()).httpStatus, 403);
+  currentTime += 20_000;
+  proofStatus = 429;
+  assert.equal((await read()).reason, "rate_limited");
+  currentTime += 20_000;
+  assert.equal((await read()).reason, "rate_limited");
+  assert.equal(urls.length, 11);
 });

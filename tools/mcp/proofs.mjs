@@ -2,10 +2,11 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import targets from "../../extension/shared/market_targets.js";
 import market from "../../extension/background/public-market.js";
+import discordSearch from "../../extension/shared/discord-proof-search.js";
 
 export const proofOrigin = Object.freeze({
   name: "`value-requests` channel in Rolimon's official Discord",
-  url: "https://discord.com/channels/415246288779608064/535250426061258753",
+  url: discordSearch.channel,
 });
 export const proofImage = /^https:\/\/nevos-extension\.com\/api\/proofs\/images\/(\d{5,32})$/;
 export const discordAttachment = /^discord-attachment:(\d{17,20}):(\d{17,20})$/;

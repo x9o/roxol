@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import proofOverpay from "../../extension/shared/proof-overpay.js";
 
-const image = "https://nevos-extension.com/api/proofs/images/123456";
+const image = "https://cdn.discordapp.com/attachments/535250426061258753/1500000000000000042/trade.png?ex=first";
 const item = { key: "asset:1", name: "Focal Item" };
 const feed = new Map([
   [item.key, { name: item.name, acronym: "FI", value: 10000 }],
@@ -14,17 +14,17 @@ const feed = new Map([
   ["asset:7", { name: "Large add", value: 5000 }],
 ]);
 const post = (index, content, attachments = [], timestamp = Date.UTC(2026, 10, 28)) => ({
-  id: String(1500000000000000000n + BigInt(index)), content, attachments, timestamp,
+  postId: String(1500000000000000000n + BigInt(index)), content, attachments, postedAt: new Date(timestamp).toISOString(),
 });
 
 test("pools all dates and orients the full baskets around the focal owner", () => {
   const result = proofOverpay.summarize({
-    count: 7,
-    results: [
+    partial: true,
+    records: [
       post(1, "FI + Add / Smaller + Third\n11k vs 12k", [image]),
       post(2, "Items: Smaller + Third v Focal Item (FI)\nValues: 13k v 10k", [], Date.UTC(2018, 0, 1)),
       post(3, "FI / Smaller + Third\n10k vs 9k"),
-      post(4, "FI + Add / Smaller + Third\n11k vs 12k", [image]),
+      post(4, "FI + Add / Smaller + Third\n11k vs 12k", [image.replace("ex=first", "ex=refreshed")]),
       post(5, "2x Add + Third / FI\n10k vs 10k"),
       post(5, "2x Add + Third / FI\n10k vs 10k"),
     ],
@@ -38,11 +38,10 @@ test("pools all dates and orients the full baskets around the focal owner", () =
   assert.equal(result.trades[3].date, "2018-01-01T00:00:00.000Z");
   assert.match(result.trades[0].discordUrl, /\/1500000000000000001$/);
   assert.deepEqual(result.trades[0].attachments, [image]);
-  assert.equal(proofOverpay.isAttachment(`${image}?redirect=anything`), false);
 });
 
 test("uses only positive owner-side OP and preserves the signed evidence", () => {
-  const result = proofOverpay.summarize({ results: [
+  const result = proofOverpay.summarize({ records: [
     post(1, "FI / Smaller + Third\n471k vs 495k"),
     post(2, "Smaller + Third / FI\n570k vs 600k"),
   ] }, item, feed);
@@ -52,7 +51,7 @@ test("uses only positive owner-side OP and preserves the signed evidence", () =>
 });
 
 test("credits incoming Robux after fees and debits all outgoing Robux", () => {
-  const result = proofOverpay.summarize({ results: [
+  const result = proofOverpay.summarize({ records: [
     post(1, "Smaller 4,001 Robux / FI + Add + 200 RBX\nItem totals: 7.5k vs 11k"),
     post(2, "FI / Smaller + Third + 500 Robux\nItem-only values: 10k / 11k"),
     post(3, "FI + Add + 300 Robux / Smaller + Third\nItem values: 11k vs 11k"),
@@ -76,7 +75,7 @@ test("credits incoming Robux after fees and debits all outgoing Robux", () => {
 });
 
 test("a lowball and an even trade leave the benchmark empty", () => {
-  const result = proofOverpay.summarize({ results: [
+  const result = proofOverpay.summarize({ records: [
     post(1, "FI / Smaller + Third\n12k vs 11k"),
     post(2, "Smaller + Third / FI\n11k vs 11k"),
   ] }, item, feed);
@@ -86,7 +85,7 @@ test("a lowball and an even trade leave the benchmark empty", () => {
 });
 
 test("excludes sideways swaps, upgrades and ambiguous evidence", () => {
-  const result = proofOverpay.summarize({ results: [
+  const result = proofOverpay.summarize({ records: [
     post(1, "FI / Peer\n10k vs 10k"),
     post(2, "FI / Smaller\n10k vs 9k"),
     post(3, "FI / Peer + 1k Robux\nItem totals: 10k vs 10k"),

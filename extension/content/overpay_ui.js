@@ -77,7 +77,7 @@ const RoxolOverpay = (() => {
     );
     const download = ui.button("Download proof audit");
     download.addEventListener("click", () => ui.downloadJson(`roxol-overpay-${assetId}.json`, {
-      assetId, source: "Nevos", exportedAt: new Date().toISOString(), ...data,
+      assetId, source: data.channel, exportedAt: new Date().toISOString(), ...data,
     }));
     details.append(download);
     panel.append(details);
@@ -107,16 +107,17 @@ const RoxolOverpay = (() => {
       const data = await ui.request("overpay", { assetId, listingName });
       if (data?.status !== "ok") {
         const messages = {
-          "token-required": "Add your Nevos proof token in the Roxol toolbar popup, then refresh.",
-          "access-denied": "Nevos denied access. Check your proof token in the Roxol toolbar popup.",
-          "rate-limited": "Nevos asked Roxol to slow down. Try again shortly.",
+          no_discord_token: "Add your Discord proof token in the Roxol toolbar popup, then refresh.",
+          rate_limited: "Discord asked Roxol to slow down. Try again shortly.",
         };
-        status.textContent = messages[data?.reason] ?? "Trade proof data is unavailable.";
+        status.textContent = [401, 403].includes(data?.httpStatus)
+          ? "Discord denied access. Check the proof token in the Roxol toolbar popup and access to Rolimon’s proof channel."
+          : messages[data?.reason] ?? "Trade proof data is unavailable.";
         return;
       }
       status.textContent = data.median === null ? "No overpay proofs." : "";
       status.hidden = data.median !== null;
-      if (data.partial) panel.append(element("p", "roxol-overpay-note", "Nevos returned only part of its proof history."));
+      if (data.partial) panel.append(element("p", "roxol-overpay-note", "Roxol could search only part of Discord’s proof history."));
       render(panel, data, assetId);
     }
 

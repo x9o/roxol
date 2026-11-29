@@ -152,7 +152,7 @@ Use the observations to review patterns such as closely spaced ownership changes
 
 ### Trade proofs
 
-Pass either `{"id":"439945661"}` or `{"query":"BIA","limit":30}` to `get_trade_proofs`. Text queries use the same ranked lookup as `find_items`. Roxol uses the resolved item's acronym and canonical name to search Discord. It reads up to four pages of 25 result groups per term within a 20-second search budget and keeps posts whose original caption mentions the item. It retries a transient server error once.
+Pass either `{"id":"439945661"}` or `{"query":"BIA","limit":30}` to `get_trade_proofs`. Text queries use the same ranked lookup as `find_items`. MCP and the Marketplace extension share the Discord search code. It uses the resolved item's acronym and canonical name, reads up to four pages of 25 result groups per term within a 20-second search budget, and keeps posts whose original caption mentions the item. It retries a transient server error once. [Marketplace setup](../../README.md#marketplace)
 
 For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. Prioritise recency, trade direction and the current Value cycle over sample size. Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.
 

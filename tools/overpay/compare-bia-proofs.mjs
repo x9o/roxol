@@ -1,11 +1,12 @@
 import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import market from "../../extension/background/public-market.js";
+import discordSearch from "../../extension/shared/discord-proof-search.js";
 import overpay from "../../extension/shared/proof-overpay.js";
-import { createNevosProofClient, downloadProofImage } from "../mcp/proofs.mjs";
-import { createDiscordSearch, discordAttachmentKey } from "../mcp/discord-proofs.mjs";
+import { createNevosProofClient, downloadProofImage, proofImage } from "../mcp/proofs.mjs";
 
-const item = { kind: "asset", id: "398674411", key: "asset:398674411", name: "Black Iron Antlers" };
+const { createDiscordSearch, discordAttachmentKey } = discordSearch;
+const item = { kind: "asset", id: "398674411", key: "asset:398674411", name: "Black Iron Antlers", acronym: "BIA" };
 const screenshotSampleSize = 8;
 
 export { discordAttachmentKey };
@@ -21,12 +22,9 @@ async function checkDiscordImage(url) {
   });
 }
 
-export async function summarizeSample(records, feed, checkImage, attachmentKey) {
+export async function summarizeSample(records, feed, checkImage, attachmentKey = (url) => proofImage.test(url) ? url : null) {
   const ordered = [...records].sort((a, b) => b.postId.localeCompare(a.postId));
-  const results = ordered.map(({ postId, postedAt, content, attachments }) => ({
-    id: postId, timestamp: Date.parse(postedAt), content, attachments,
-  }));
-  const sample = overpay.summarize({ results, item_name: item.name, acronym: "BIA" }, item, feed, attachmentKey);
+  const sample = overpay.summarize({ records: ordered }, item, feed, attachmentKey);
   const screenshotChecks = [];
   for (const row of ordered.filter(({ attachments }) => attachments.length).slice(0, screenshotSampleSize)) {
     const readable = await checkImage(row.attachments[0]).catch(() => false);

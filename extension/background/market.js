@@ -7,13 +7,18 @@
   const inventoryCache = new Map();
   const playerCache = new Map();
   const proofCache = new Map();
-  let proofRetryAt = 0;
-  const proofTokenKey = "nevosProofToken";
+  const { createDiscordSearch, discordAttachmentKey, searchTerms, matchingPosts } = RoxolDiscordProofSearch;
+  const proofTokenKey = "discordProofToken";
+  let discordSearch;
+
+  chrome.runtime.onInstalled.addListener(() => {
+    void chrome.storage.local.remove("nevosProofToken");
+  });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && Object.hasOwn(changes, proofTokenKey)) {
       proofCache.clear();
-      proofRetryAt = 0;
+      discordSearch = undefined;
     }
   });
 
@@ -80,42 +85,31 @@
 
   async function fetchOverpay(assetId, listingName) {
     const { [proofTokenKey]: token } = await chrome.storage.local.get(proofTokenKey);
-    if (!token) return { status: "unavailable", reason: "token-required" };
-    if (Date.now() < proofRetryAt) return { status: "unavailable", reason: "rate-limited" };
-    const search = (term) => request(`https://nevos-extension.com/api/proofs/search/${encodeURIComponent(term)}`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", "From-Extension": "1", "X-NTE-Client": token },
-    });
-    let result = await search(assetId);
-    if (listingName && (result.status === 404 || result.status === 200 && !result.data?.results?.length &&
-        !result.data?.item_id && !result.data?.item_name && !result.data?.acronym)) {
-      result = await search(listingName);
-    }
-    const { status, data, retryAfter } = result;
-    if (status === 429) {
-      const delay = /^\d+$/.test(retryAfter ?? "") ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter);
-      proofRetryAt = Number.isFinite(delay) ? delay : Date.now() + 60_000;
-      return { status: "unavailable", reason: "rate-limited" };
-    }
-    if (status === 401 || status === 403) return { status: "unavailable", reason: "access-denied" };
-    if (status === 404) return RoxolProofOverpay.summarize({ results: [] }, {});
-    if (status !== 200 || data?.source?.trim?.() === "edge-cache" || !Array.isArray(data?.results) ||
-        (data.item_id && idOf(data.item_id) !== assetId)) return { status: "unavailable" };
+    if (!token) return { status: "unavailable", reason: "no_discord_token" };
+    const search = discordSearch ??= createDiscordSearch(token);
     const key = keyOf(targetOf("asset", assetId));
-    return RoxolProofOverpay.summarize(data, { key, name: listingName }, data.results.length ? await readItemFeed() : null);
+    const feed = await readItemFeed();
+    const metadata = feed?.get(key);
+    const terms = searchTerms(metadata?.name || listingName, metadata?.acronym);
+    if (!terms.length) return { status: "unavailable" };
+
+    const { status, records, partial, reason, httpStatus } = await search(terms);
+    if (status !== "ok") return { status, reason, httpStatus };
+    return RoxolProofOverpay.summarize({
+      records: matchingPosts(records, terms), partial,
+    }, { key, name: listingName }, feed);
   }
 
   function readOverpay(assetId, listingName) {
     return cached(proofCache, assetId) || remember(proofCache, assetId,
-      fetchOverpay(assetId, listingName).catch(() => ({ status: "unavailable" })), 48, 2 * 60_000);
+      fetchOverpay(assetId, listingName).catch(() => ({ status: "unavailable" })), 48,
+      ({ partial }) => partial ? 30_000 : 2 * 60_000);
   }
 
   async function readProofImage(url) {
     const unavailable = { status: "unavailable" };
-    const { [proofTokenKey]: token } = await chrome.storage.local.get(proofTokenKey);
-    if (!token) return unavailable;
     const response = await fetch(url, {
-      headers: { Accept: "image/*", "From-Extension": "1", "X-NTE-Client": token },
+      headers: { Accept: "image/*" },
       credentials: "omit", redirect: "error", signal: AbortSignal.timeout(8000),
     });
     if (!response.ok || !response.body) return unavailable;
@@ -209,7 +203,7 @@
       return readOverpay(route.id, listingName);
     },
     "roxol:market-proof-image"(message, route) {
-      if (route.page !== "detail" || route.kind !== "asset" || !RoxolProofOverpay.isAttachment(message.url)) {
+      if (route.page !== "detail" || route.kind !== "asset" || !discordAttachmentKey(message.url)) {
         return { status: "unavailable" };
       }
       return readProofImage(message.url);

@@ -46,8 +46,8 @@ form.addEventListener("change", async ({ target: control }) => {
   }
 });
 
-const proofToken = document.querySelector("#nevos-proof-token");
-const proofTokenKey = "nevosProofToken";
+const proofToken = document.querySelector("#discord-proof-token");
+const proofTokenKey = "discordProofToken";
 void chrome.storage.local.get(proofTokenKey).then((settings) => {
   proofToken.value = settings[proofTokenKey] ?? "";
   proofToken.disabled = false;

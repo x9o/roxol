@@ -38,7 +38,8 @@
     "https://api.rolimons.com/*",
     "https://www.rolimons.com/*",
     "https://routility.io/*",
-    "https://nevos-extension.com/*"
+    "https://discord.com/*",
+    "https://cdn.discordapp.com/*"
   ],
   "content_scripts": [
     {

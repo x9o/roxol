@@ -1,11 +1,10 @@
 const RoxolProofOverpay = (() => {
-  const channel = "https://discord.com/channels/415246288779608064/535250426061258753";
+  const { channel, discordAttachmentKey } = typeof module !== "undefined" && module.exports
+    ? require("./discord-proof-search.js") : RoxolDiscordProofSearch;
   const number = String.raw`(\d+(?:,\d{3})*(?:\.\d+)?\s*[km]?)`;
   const totals = new RegExp(`^${number}\\s*(?:vs?\\.?|/|→)\\s*${number}\\s*(?:\\([^()]*\\))?$`, "i");
   const robux = new RegExp(`^${number}\\s*(?:robux|rbx|r\\$)$`, "i");
   const trailingRobux = new RegExp(`^(.+?)\\s+(${number}\\s*(?:robux|rbx|r\\$))$`, "i");
-  const isAttachment = (url) => typeof url === "string" &&
-    /^https:\/\/nevos-extension\.com\/api\/proofs\/images\/\d{5,32}$/.test(url);
 
   function amount(text) {
     const value = text.replace(/[\s,]/g, "").toLowerCase();
@@ -20,7 +19,7 @@ const RoxolProofOverpay = (() => {
     return String(text ?? "").normalize("NFKC").replace(/[‘’]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
   }
 
-  function itemLookup(item, data, feed) {
+  function itemLookup(item, feed) {
     const focal = { price: null, focal: true };
     const aliases = new Map();
     for (const [id, entry] of feed ?? []) {
@@ -30,8 +29,8 @@ const RoxolProofOverpay = (() => {
         if (name) aliases.set(name, aliases.has(name) ? null : resolved);
       }
     }
-    for (const name of [item.name, data.item_name, data.acronym].map(key)) {
-      if (name && (!aliases.has(name) || aliases.get(name) === focal)) aliases.set(name, focal);
+    for (const name of [item.name, item.acronym].map(key)) {
+      if (name && !aliases.has(name)) aliases.set(name, focal);
     }
     return aliases;
   }
@@ -113,26 +112,25 @@ const RoxolProofOverpay = (() => {
       outgoingRobux: given.cash, incomingRobux, incomingRobuxOffered: received.cash };
   }
 
-  function summarize(data, item, feed, attachmentKey = (url) => isAttachment(url) ? url : null) {
-    const aliases = itemLookup(item, data, feed);
+  function summarize({ records, partial = false }, item, feed, attachmentKey = discordAttachmentKey) {
+    const aliases = itemLookup(item, feed);
     const seenPosts = new Set();
     const seenImages = new Set();
     const trades = [];
-    for (const proof of data.results) {
-      if (typeof proof?.id !== "string" || !/^\d{17,20}$/.test(proof.id) || seenPosts.has(proof.id)) continue;
-      seenPosts.add(proof.id);
+    for (const proof of records) {
+      if (seenPosts.has(proof.postId)) continue;
+      seenPosts.add(proof.postId);
       const trade = readTrade(proof.content, aliases);
       if (!trade) continue;
       const attachments = new Map();
-      for (const url of Array.isArray(proof.attachments) ? proof.attachments : []) {
+      for (const url of proof.attachments) {
         const image = attachmentKey(url);
         if (image && !attachments.has(image)) attachments.set(image, url);
       }
       if ([...attachments.keys()].some((image) => seenImages.has(image))) continue;
       for (const image of attachments.keys()) seenImages.add(image);
-      const time = Number(proof.timestamp) || Number((BigInt(proof.id) >> 22n) + 1420070400000n);
-      trades.push({ ...trade, attachments: [...attachments.values()], discordUrl: `${channel}/${proof.id}`,
-        date: time > 0 && time <= 8.64e15 ? new Date(time).toISOString() : null });
+      trades.push({ ...trade, attachments: [...attachments.values()], discordUrl: `${channel}/${proof.postId}`,
+        date: proof.postedAt });
     }
     trades.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
     const positive = trades.map(({ net }) => net).filter((net) => net > 0).sort((a, b) => a - b);
@@ -141,11 +139,11 @@ const RoxolProofOverpay = (() => {
     return {
       status: "ok", channel, trades, median, qualifyingProofCount: count,
       postCount: seenPosts.size, unpricedPosts: seenPosts.size - trades.length,
-      partial: Number(data.count) > seenPosts.size,
+      partial,
     };
   }
 
-  return { summarize, isAttachment };
+  return { summarize };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = RoxolProofOverpay;
