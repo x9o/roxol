@@ -8,10 +8,12 @@ const RoxolPublicMarket = (() => {
   const detailsCache = new Map();
   const resaleCache = new Map();
   const itemFeedCache = new Map();
+  const utilityCache = new Map();
   const dailySalesCache = new Map();
   const salesCache = new Map();
   const tradeHistoryCache = new Map();
   const listingCache = new Map();
+  const utilityFeed = "https://routility.io/api/public/items";
   const catalogUrl = "https://catalog.roblox.com/v1/catalog/items/details";
   const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const itemTTL = 5 * 60_000;
@@ -292,6 +294,31 @@ const RoxolPublicMarket = (() => {
     };
   }
 
+  const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const number = (value) => Number.isFinite(value) && value >= 0 ? value : null;
+  const label = (value) => typeof value === "string" ? value.slice(0, 200) : null;
+  const flag = (value) => typeof value === "boolean" ? value : null;
+
+  function readUtility() {
+    return cached(utilityCache, utilityFeed) || remember(utilityCache, utilityFeed,
+      request(utilityFeed).then(({ data, status }) => {
+        if (!Array.isArray(data?.items) || !data.items.length) return { status: "unavailable", source: utilityFeed, httpStatus: status };
+        const items = new Map(data.items.flatMap((row) => {
+          const id = idOf(row?.id);
+          if (!id || typeof row.name !== "string") return [];
+          return [[id, {
+            name: label(row.name), acronym: label(row.acr), rap: count(row.rap), value: count(row.value),
+            demand: label(row.demand), trend: label(row.trend), projected: flag(row.projected),
+            hyped: flag(row.hyped), bestPrice: count(row.bestPrice), copies: count(row.copies),
+            premiumCopies: count(row.premiumCopies), usdEstimate: number(row.usd),
+            priceBasis: label(row.priceBasis),
+          }]];
+        }));
+        if (!items.size) return { status: "unavailable", source: utilityFeed, httpStatus: status };
+        return { status: "ok", source: utilityFeed, checkedAt: new Date().toISOString(), items };
+      }).catch(() => ({ status: "unavailable", source: utilityFeed })), 1, itemTTL);
+  }
+
   function readTradeHistory(assetId, page) {
     const key = `${assetId}:${page}`;
     return cached(tradeHistoryCache, key) || remember(tradeHistoryCache, key,
@@ -299,7 +326,7 @@ const RoxolPublicMarket = (() => {
   }
 
   return {
-    request, cached, remember, itemTTL, failureTTL, catalogUrl, readItemFeed, withItemMetadata,
+    request, cached, remember, itemTTL, failureTTL, catalogUrl, utilityFeed, readUtility, readItemFeed, withItemMetadata,
     readTrackedSales, readDailySales, readBestListing, readDetails, readResale, fetchTradeHistory, readTradeHistory,
   };
 })();

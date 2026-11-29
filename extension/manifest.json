@@ -97,7 +97,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["assets/rolimons.png", "assets/robux.png", "assets/roliBadges/*.svg"],
+      "resources": ["assets/rolimons.png", "assets/routility.svg", "assets/robux.png", "assets/roliBadges/*.svg"],
       "matches": ["https://www.roblox.com/*"]
     }
   ]

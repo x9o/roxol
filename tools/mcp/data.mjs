@@ -4,12 +4,10 @@ import valuation from "../../extension/shared/trade-valuations.js";
 import vendor from "../../extension/vendor/nevos/rolimons_item_details.js";
 import { proofOrigin } from "./proofs.mjs";
 
-const { request, cached, remember, itemTTL } = market;
+const { request, cached, remember, itemTTL, utilityFeed, readUtility } = market;
 const { keyOf, idOf, copyIdOf, rolimonsSalesUrl } = targets;
 export const rolimonsFeed = vendor.RolimonsItemDetails.ROLIMONS_ITEM_DETAILS_URL;
-const utilityFeed = "https://routility.io/api/public/items";
 const catalog = "https://catalog.roblox.com/v1/catalog/items/details";
-const utilityCache = new Map();
 const changeCache = new Map();
 const changeLogCache = new Map();
 const copyHistoryCache = new Map();
@@ -19,28 +17,7 @@ let valueChangesRetryAt = 0;
 const unavailable = (source, httpStatus) => ({ status: "unavailable", source, httpStatus });
 const observed = (source, checkedAt) => ({ status: "ok", source, checkedAt: new Date(checkedAt).toISOString() });
 const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
-const number = (value) => Number.isFinite(value) && value >= 0 ? value : null;
 const label = (value) => typeof value === "string" ? value.slice(0, 200) : null;
-const flag = (value) => typeof value === "boolean" ? value : null;
-
-function readUtility() {
-  return cached(utilityCache, utilityFeed) || remember(utilityCache, utilityFeed,
-    request(utilityFeed).then(({ data, status }) => {
-      if (!Array.isArray(data?.items) || !data.items.length) return unavailable(utilityFeed, status);
-      const items = new Map(data.items.flatMap((row) => {
-        const id = idOf(row?.id);
-        if (!id || typeof row.name !== "string") return [];
-        return [[id, {
-          name: label(row.name), acronym: label(row.acr), rap: count(row.rap), value: count(row.value),
-          demand: label(row.demand), trend: label(row.trend), projected: flag(row.projected),
-          hyped: flag(row.hyped), bestPrice: count(row.bestPrice), copies: count(row.copies),
-          premiumCopies: count(row.premiumCopies), usdEstimate: number(row.usd),
-          priceBasis: label(row.priceBasis),
-        }]];
-      }));
-      return items.size ? { ...observed(utilityFeed, Date.now()), items } : unavailable(utilityFeed, status);
-    }).catch(() => unavailable(utilityFeed)), 1, itemTTL);
-}
 
 function snapshot(source, row, feedAvailable, checkedAt) {
   if (!feedAvailable) return unavailable(source);

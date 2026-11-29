@@ -81,7 +81,7 @@ const RoxolMarketUI = (() => {
 
   function icon(name) {
     const img = element("img", "roxol-icon");
-    img.src = chrome.runtime.getURL(`assets/${name}.png`);
+    img.src = chrome.runtime.getURL(name === "routility" ? "assets/routility.svg" : `assets/${name}.png`);
     img.alt = "";
     img.width = 14;
     img.height = 14;
@@ -781,6 +781,17 @@ const RoxolMarketUI = (() => {
         amount.title = value.row.title;
         amount.prepend(icon("rolimons"));
         content.append(amount);
+        if (item.kind === "asset") {
+          void request("routility-value", { assetId: item.id }).then(({ value } = {}) => {
+            if (!(value > 0)) return;
+            const utility = element("div", "roxol-native-value roxol-routility-value", format(value));
+            utility.title = "RoUtility value";
+            const mark = icon("routility");
+            mark.alt = "RoUtility value";
+            utility.prepend(mark);
+            amount.after(utility);
+          });
+        }
       }
       if (indicators || projected) content.append(itemBadges(meta, dailySales, { indicators, projected }));
       if (sales) content.append(actions);

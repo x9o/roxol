@@ -1,7 +1,7 @@
 (() => {
   const { idOf, targetOf, routeOf, keyOf, amount, copyIdOf } = RoxolTargets;
   const {
-    request, cached, remember, itemTTL, failureTTL, readItemFeed, withItemMetadata,
+    request, cached, remember, itemTTL, failureTTL, readItemFeed, readUtility, withItemMetadata,
     readTrackedSales, readDailySales, readBestListing, readDetails, readResale, readTradeHistory,
   } = RoxolPublicMarket;
   const inventoryCache = new Map();
@@ -166,6 +166,13 @@
         const key = keyOf(item);
         return [key, withItemMetadata(native.get(key) ?? null, feed?.get(key))];
       }));
+    },
+    async "roxol:market-routility-value"(message, route) {
+      if (route.page !== "detail" || route.kind !== "asset" || message.assetId !== route.id) {
+        return { value: null };
+      }
+      const { items } = await readUtility();
+      return { value: items?.get(route.id)?.value ?? null };
     },
     "roxol:market-resale"(message) {
       const item = targetOf(message.item?.kind, message.item?.id);
