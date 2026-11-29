@@ -180,6 +180,7 @@ async function loadSnapshot(args, key) {
     sources[ad.provider].matchedAds++;
     matches.push({
       provider: ad.provider, adId: ad.adId, username: ad.username, userId: ad.userId, offered, requested, directions,
+      tradeUrl: ad.userId ? `https://www.roblox.com/users/${ad.userId}/trade` : null,
       ...(ad.provider === "rolimons" ? { requestedTagIds: ad.requested.tags } : { requestedTags: ad.requested.tags }),
       postedAt: new Date(ad.time).toISOString(), ageSeconds, url: ad.url, urlKind: ad.urlKind,
     });

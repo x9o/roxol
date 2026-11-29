@@ -134,7 +134,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         looking_for: [{ asset_id: "9" }, { asset_id: "value-1", value: 44000 }, { type: "tag", tag: "upgrade" }],
         offering_robux: 200, looking_robux: 0, offering_value: 1,
       };
-      if (offered === "8765") return Response.json({ page, total: 10_000, ads: [sample] });
+      if (offered === "8765") return Response.json({ page, total: 10_000, ads: [{ ...sample, roblox_id: null }] });
       if (offered && offered !== biaId || requested && requested !== "9") return Response.json({ page, total: 0, ads: [] });
       if (!offered && !requested && direction === "upgrade") {
         const last = { ...sample, id: "older", created_at: now - 150 };
@@ -278,6 +278,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const [roUtilityAd] = first.records;
   assert.deepEqual(roUtilityAd, {
     provider: "routility", adId: "5", username: "RoUtilityTrader", userId: "99",
+    tradeUrl: "https://www.roblox.com/users/99/trade",
     offered: { items: [{ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }], robux: 200, value: 12000 },
     requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }],
       robux: 0, value: 22000, valueTarget: 44000 },
@@ -299,6 +300,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(exact.hasMore, false);
   assert.deepEqual(exact.records, [{
     provider: "rolimons", adId: "4", username: "FixtureTrader", userId: "42",
+    tradeUrl: "https://www.roblox.com/users/42/trade",
     url: "https://www.rolimons.com/tradead/4", urlKind: "ad",
     postedAt: new Date((now - 30) * 1000).toISOString(), ageSeconds: Math.floor(Date.parse(exact.checkedAt) / 1000) - now + 30,
     offered: { items: Array(2).fill({ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }),
@@ -317,6 +319,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(limited.sources.routility.reason, "page_limit");
   assert.equal(limited.sources.routility.pagesFetched, 10);
   assert.equal(limited.total, 1);
+  assert.equal(limited.records[0].tradeUrl, null);
   assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
   assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
   assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);

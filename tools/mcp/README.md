@@ -118,6 +118,8 @@ Each call searches both sources and merges the matches newest first. Use `offere
 
 Results include the provider and ad ID, the Roblox username and user ID where published, both baskets, Robux, tags, and the UTC posting timestamp. `urlKind: "ad"` identifies a direct Rolimon's ad URL, and `urlKind: "listing"` identifies a RoUtility listing filtered by the ad's items. The provider and ad ID together identify a record. Cross-posts from different providers can appear separately. [Rolimon's trade ads](https://www.rolimons.com/trades) · [RoUtility trade ads](https://routility.io/trade-ads)
 
+`tradeUrl` links directly to the advertiser's Roblox trade page when either feed supplies a valid Roblox user ID. ChatGPT can show it alongside the username and the source link. When the ID is missing, `tradeUrl` is `null`.
+
 Rolimon's feed covers roughly three minutes. RoUtility can return older ads, and Roxol reads up to 10 RoUtility pages within an eight-second request budget. `maxAgeSeconds` narrows the search across both feeds. Check `sources` for each provider's status and match count. `partial: true` means a feed failed, reached a scan limit, or returned rows Roxol could not read. Matches from a working feed are still returned.
 
 `page` starts at 1 and `limit` defaults to 20, with a maximum of 50. `total` and `hasMore` refer to matches collected in the combined snapshot. To advance, reuse the same filters and `limit`, pass the returned `snapshotId`, and increment `page`. Ages are measured at the snapshot's `checkedAt` time. Roxol keeps up to 64 snapshots for five minutes. On `snapshot_expired` or `snapshot_query_mismatch`, start a new search without that ID.
@@ -222,7 +224,7 @@ node --test tools/overpay/*.test.mjs
 
 The MCP integration test uses an HTTP client and server with fixture provider responses and a reviewed proof fixture. It verifies Discord caption search and pagination, screenshot extraction, both baskets, fee math, lookups by either side and face equivalents, and reload of both Discord and legacy screenshot index entries. It also covers empty results, invalid responses, network failures, HTTP 403, timeouts, HTTP 429, and missing credentials.
 
-Trade ad fixtures cover both providers, matching by IDs, names and acronyms, repeated copies, tags, Value and age bounds, source links, and combined snapshot pagination. They also check that Rolimon's matches survive a RoUtility outage and that a scan limit is reported. A live MCP check retrieved 203 Rolimon's and 18 RoUtility upgrade ads in one snapshot, verified newest-first order through all five pages, and confirmed a follow-up item filter.
+Trade ad fixtures cover both providers, matching by IDs, names and acronyms, repeated copies, tags, Value and age bounds, source links, Roblox trade-page links, and combined snapshot pagination. They also check that Rolimon's matches survive a RoUtility outage and that a scan limit is reported. A live MCP check retrieved 203 Rolimon's and 18 RoUtility upgrade ads in one snapshot, verified newest-first order through all five pages, and confirmed a follow-up item filter.
 
 Live checks against Black Iron Antlers covered item search, Rolimon's assigned Value and sale records, two RoUtility trade pages, and Roblox collectible resale history. A live Super Super Happy Face lookup also returned Roblox bundle resale history. Rolimon's item-profile request returned HTTP 403 during the Black Iron Antlers run. The tool reported that daily sales field as unavailable while returning data from the other sources.
 
