@@ -451,12 +451,12 @@
       "data-user-asset-id", "data-userassetid", "user-asset-id", "data-serial-number", "data-serialnumber"] });
   RoxolPreferences.watch((next) => {
     const changed = (key) => next[key] !== preferences?.[key];
-    const reset = changed("enabled") || ["itemValue", "itemIndicators", "itemSales"].some(changed);
+    const reset = changed("enabled") || ["itemValue", "itemRoUtility", "itemIndicators", "itemSales"].some(changed);
     const overpayChanged = changed("itemOverpay") && currentPage?.page === "detail";
     if (changed("historyCards") || changed("historyStats")) currentPage?.updateHistory?.(next);
     preferences = next;
     itemOptions = {
-      showValue: next.itemValue, indicators: next.itemIndicators, sales: next.itemSales, projected: next.itemIndicators,
+      showValue: next.itemValue, showRoUtility: next.itemRoUtility, indicators: next.itemIndicators, sales: next.itemSales, projected: next.itemIndicators,
     };
     if (reset) {
       resetPage();

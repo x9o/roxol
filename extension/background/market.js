@@ -175,7 +175,7 @@
       return { value: items?.get(route.id)?.value ?? null };
     },
     async "roxol:market-trade-routility-values"(message, route) {
-      if (route.page !== "trades" || !Array.isArray(message.assetIds) || message.assetIds.length > 8) {
+      if (route.page !== "trades" || !Array.isArray(message.assetIds) || message.assetIds.length > 40) {
         return { status: "unavailable" };
       }
       const ids = new Set(message.assetIds.map(idOf).filter(Boolean));

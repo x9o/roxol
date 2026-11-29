@@ -694,8 +694,19 @@ const RoxolMarketUI = (() => {
     });
   }
 
+  function linkCardValue(figure, label, url) {
+    const itemLink = titleLink(label, url);
+    itemLink.classList.add("roxol-value-link");
+    itemLink.textContent = "↗";
+    for (const event of ["pointerdown", "keydown"]) {
+      itemLink.addEventListener(event, (event) => event.stopPropagation());
+    }
+    figure.classList.add("roxol-value-with-link");
+    figure.append(itemLink);
+  }
+
   function itemPanel(item, {
-    card = false, cardOverlay, nativeLabel, getBestPrice, onRap, linkValue = false,
+    card = false, cardOverlay, nativeLabel, getBestPrice, onRap, linkValue = false, showRoUtility = false,
     showValue = true, indicators = true, sales = true, projected = true,
   } = {}) {
     const panel = element("div", `roxol-market roxol-item ${card ? "roxol-card" : "roxol-item-detail"}`);
@@ -741,14 +752,7 @@ const RoxolMarketUI = (() => {
       }
     }
     if (showValue && linkValue) {
-      const itemLink = titleLink("View item on Rolimon’s", rolimonsItemUrl(item));
-      itemLink.classList.add("roxol-value-link");
-      itemLink.textContent = "↗";
-      for (const event of ["pointerdown", "keydown"]) {
-        itemLink.addEventListener(event, (event) => event.stopPropagation());
-      }
-      value.figure.classList.add("roxol-value-with-link");
-      value.figure.append(itemLink);
+      linkCardValue(value.figure, "View item on Rolimon’s", rolimonsItemUrl(item));
     }
 
     const actions = element("div", "roxol-actions");
@@ -765,6 +769,15 @@ const RoxolMarketUI = (() => {
         const metrics = element("dl", "roxol-metrics roxol-item-value");
         if (nativeLabel) metrics.append(metric(nativeLabel, "robux", item.rap).row);
         metrics.append(value.row);
+        if (item.kind === "asset" && item.routilityValue != null) {
+          const value = item.routilityValue || item.rap;
+          if (value != null) {
+            const utility = metric("RoUtility value", "routility", value);
+            if (!item.routilityValue) utility.figure.append(" (RAP)");
+            linkCardValue(utility.figure, "View item on RoUtility", `https://routility.io/catalog/${item.id}`);
+            metrics.append(utility.row);
+          }
+        }
         panel.append(metrics);
       }
       if (!cardOverlay && indicators) panel.append(itemBadges(meta, dailySales, { activityOnly: true }));
@@ -785,7 +798,7 @@ const RoxolMarketUI = (() => {
         amount.prepend(icon("rolimons"));
         rolimon.content.append(amount);
         panel.append(rolimon.row);
-        if (item.kind === "asset") {
+        if (showRoUtility && item.kind === "asset") {
           void request("routility-value", { assetId: item.id }).then(({ value } = {}) => {
             if (!(value > 0)) return;
             const routility = detailRow("RoUtility Value");

@@ -237,16 +237,20 @@
     return gross == null ? null : Math.round(gross * 0.7);
   }
 
-  function loadUtilityQuote(offers) {
-    const assetIds = [...new Set(offers.flatMap(({ prices }) => prices
-      .filter(({ target }) => target?.kind === "asset").map(({ target }) => target.id)))].sort();
+  function loadUtilityQuote(items) {
+    const assetIds = [...new Set(items.flatMap(({ target }) =>
+      target?.kind === "asset" ? [target.id] : []))].sort();
     const key = assetIds.join(",");
     if (utilityQuote?.key === key) return utilityQuote.result;
     const quote = { key };
     utilityQuote = quote;
-    void ui.request("trade-routility-values", { assetIds }).then((result) => {
+    const batches = [];
+    for (let offset = 0; offset < assetIds.length; offset += 40) {
+      batches.push(ui.request("trade-routility-values", { assetIds: assetIds.slice(offset, offset + 40) }));
+    }
+    void Promise.all(batches).then((results) => {
       if (utilityQuote !== quote) return;
-      quote.result = result;
+      quote.result = Object.assign({}, ...results.map((result) => result?.values));
       scan();
     });
   }
@@ -261,8 +265,11 @@
       if (metric === "Value") figure = ui.cardValue({ rap: item.rap, rolimons: meta?.data?.rolimons }).amount;
       if (metric === "RoUtility") {
         if (!item.target || !utilityPrices) return null;
-        const assigned = item.target.kind === "asset" ? utilityPrices[item.target.id] : null;
-        if (assigned > 0) figure = assigned;
+        if (item.target.kind === "asset") {
+          if (!Object.hasOwn(utilityPrices, item.target.id)) return null;
+          const assigned = utilityPrices[item.target.id];
+          if (assigned > 0) figure = assigned;
+        }
       }
       if (figure == null) return null;
       sum += BigInt(figure);
@@ -458,8 +465,8 @@
     const totals = [
       ["RAP", "robux", ...offers.map((offer) => total(offer, "RAP"))],
       ["Value", "rolimons", ...values],
-      ["Value", "routility", ...utilityValues],
     ];
+    if (utilityValues) totals.push(["Value", "routility", ...utilityValues]);
     const signature = totals.map((row) => row.join("|")).join("/");
     if (comparison.dataset.totals !== signature) {
       const [rap, ...valueChips] = totals.map((row) => comparisonChip(...row));
@@ -475,13 +482,17 @@
     }
   }
 
-  function renderCards(items) {
+  function renderCards(items, utilityPrices) {
     const byCard = new Map();
     for (const { card, target, rap, instanceId, userAssetId, serial } of items) {
       const meta = metadata(target)?.data;
       if (!target) continue;
       if (!preferences.tradeItems && !(preferences.tradeProjected && meta?.rolimons?.projected)) continue;
-      byCard.set(card, { ...target, ...meta, limited: true, rap, rapSource: "Roblox", copyId: instanceId || userAssetId, serial });
+      const routilityValue = target.kind === "asset" ? utilityPrices?.[target.id] : null;
+      byCard.set(card, {
+        ...target, ...meta, limited: true, rap, rapSource: "Roblox",
+        copyId: instanceId || userAssetId, serial, routilityValue,
+      });
     }
     for (const [card, state] of widgets) {
       const item = byCard.get(card);
@@ -516,12 +527,17 @@
     if (!next.isForm && next.id && next.offers.length &&
         (!selection.previous || offers || selection.previous.id === next.id)) priorDetail = next;
     const cards = [...(offers?.flatMap((offer) => offer.cards) ?? []), ...next.picker];
-    loadMetadata([...cards, ...(offers?.flatMap((offer) => offer.prices) ?? [])]);
-    renderCards(cards);
+    const prices = offers?.flatMap((offer) => offer.prices) ?? [];
+    loadMetadata([...cards, ...prices]);
+    const showCardUtility = preferences.tradeItems && preferences.tradeRoUtilityItems;
+    const showOfferUtility = preferences.tradeComparisons && preferences.tradeRoUtilityComparisons;
+    const utilityPrices = showCardUtility || showOfferUtility
+      ? loadUtilityQuote([...(showCardUtility ? cards : []), ...(showOfferUtility ? prices : [])])
+      : null;
+    renderCards(cards, showCardUtility ? utilityPrices : null);
     if (preferences.tradeComparisons) {
       const values = offers?.map((offer) => total(offer, "Value"));
-      const quote = offers ? loadUtilityQuote(offers) : null;
-      const utilityValues = offers?.map((offer) => total(offer, "RoUtility", quote?.values));
+      const utilityValues = showOfferUtility ? offers?.map((offer) => total(offer, "RoUtility", utilityPrices)) : null;
       renderOfferTotals(next.offers, values, utilityValues, offers?.map(offerDemand));
       if (offers) mountComparison(next, offers, values, utilityValues);
       else {
@@ -537,6 +553,7 @@
     const enabled = changed("enabled");
     const cards = changed("tradeItems") || changed("tradeProjected");
     const totals = changed("tradeComparisons");
+    const changedUtility = changed("tradeRoUtilityItems") || changed("tradeRoUtilityComparisons");
     preferences = next;
     if (enabled || cards) {
       ui.closeDialog();
@@ -554,7 +571,7 @@
       selection = priorDetail = view = null;
       return;
     }
-    if (enabled || cards || totals) scan();
+    if (enabled || cards || totals || changedUtility) scan();
   });
 
   function touchesTrade({ target, addedNodes, removedNodes }) {
