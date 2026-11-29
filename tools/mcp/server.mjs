@@ -22,11 +22,14 @@ const query = z.string().trim().min(1).max(100);
 const page = z.number().int().min(1).max(10_000).default(1);
 const limit = z.number().int().min(1).max(50).default(20);
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const proofLinkInstructions = "When linking a proof, use the matching attachmentLinks entry's imageUrl as the Markdown destination so it opens the screenshot directly. " +
+  "Keep the full URL, including its query string. If no screenshot link is available, say so and reserve discordUrl for separately labeled post links.";
 
 function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
   const server = new McpServer({ name: "roxol-market-data", version: "1.0.0" }, {
     instructions: "Find item IDs with find_items. Source statuses and timestamps describe each provider independently. " +
-      `RoUtility trades are ownership-transfer observations. In user-facing answers, refer to user-reported proof posts as proofed trades from the ${proofOrigin.name}. Use discordUrl to cite original posts. ` +
+      `RoUtility trades are ownership-transfer observations. In user-facing answers, refer to user-reported proof posts as proofed trades from the ${proofOrigin.name}. ` +
+      proofLinkInstructions + " " +
       "Use get_trade_proof_image to view an attachment from get_trade_proofs. The optional readScreenshots flag transcribes and indexes both sides when server-side vision is configured. Label proof W/L by its screenshot price field and leave any null fee-adjusted result unknown. " +
       "Prices and history use Robux unless a field explicitly names another currency.",
   });
@@ -44,7 +47,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
     searchLimitedsInput, searchLimiteds);
   register("get_item_stats", "Get public item statistics by provider, including RAP, assigned Value, demand, supply and best price where available.",
     z.strictObject(target), itemStats);
-  register("get_trade_context", `Gather market statistics, sales and proofed trades from the ${proofOrigin.name} for an entire Roblox Limiteds trade, with optional tracked ownership for identified copies. Give and receive are from your perspective. Provide both baskets for nominal received-minus-given RAP and Value. A trade ID alone requires a signed-in Roblox session.`,
+  register("get_trade_context", `Gather market statistics, sales and proofed trades from the ${proofOrigin.name} for an entire Roblox Limiteds trade, with optional tracked ownership for identified copies. Give and receive are from your perspective. Provide both baskets for nominal received-minus-given RAP and Value. A trade ID alone requires a signed-in Roblox session. Proof screenshot links are in proofs[postId].discord.attachmentLinks. ` + proofLinkInstructions,
     tradeContextInput, (args) => tradeContext(args, proofs, readLiveProofs, proofOptions), { includeText: false });
   register("get_market_history", "Get one paginated series of Rolimon's tracked sales, assigned Value changes, or Roblox daily resale prices and volumes. Newest observations first. When Value history is rate_limited, retry at or after retryAt.",
     z.strictObject({ ...target, series: z.enum(["rolimons_sales", "rolimons_value_changes", "roblox_resale"]), page, limit }),
@@ -55,7 +58,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
     z.strictObject({ uaid: id.optional(), collectibleInstanceId: collectibleInstanceId.optional(), page, limit })
       .refine(({ uaid, collectibleInstanceId }) => Boolean(uaid) !== Boolean(collectibleInstanceId),
         "Provide either uaid or collectibleInstanceId."), copyHistory);
-  register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel and cite original posts using discordUrl. ` +
+  register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
+    proofLinkInstructions + " " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
     "Prioritise recency, trade direction and the current Value cycle over sample size. " +
     "Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.",
@@ -76,7 +80,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
         { ...args, inferKind: Boolean(numericId && !kind), itemName: item.name, itemAcronym: item.acronym }, readLiveProofs, proofOptions) };
     }, { readOnly: false });
   server.registerTool("get_trade_proof_image", {
-    description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Returns the picture as MCP image content.`,
+    description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,
     inputSchema: z.strictObject({ attachment: proofAttachment.describe("Attachment reference from get_trade_proofs.") }),
     annotations,
   }, async ({ attachment }) => {
@@ -88,7 +92,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
 
     const mimeType = `image/${image.mime}`;
     return { content: [{ type: "image", data: image.bytes.toString("base64"), mimeType }],
-      structuredContent: { attachment, status: "ok", mimeType } };
+      structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}) } };
   });
   return server;
 }

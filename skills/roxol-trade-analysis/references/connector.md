@@ -20,4 +20,6 @@
 | `get_trade_observations` | Seek a relevant RoUtility ownership-transfer observation by asset ID, including corroboration when proof records are thin. Its inferred flag describes the provider's method. Even `inferred: false` leaves completion and side payments unconfirmed. |
 | `get_copy_history` | Check a specific copy by one UAID or one collectible instance UUID when a fuller timeline could resolve a material question. Verify the returned asset and copy identifiers. |
 
+For a proof link, use `records[].attachmentLinks` from `get_trade_proofs` or `proofs[postId].discord.attachmentLinks` from `get_trade_context`. Match the entry's `attachment` to the screenshot that supports the claim and copy its full `imageUrl`, including the query string. If `get_trade_proof_image` returns a refreshed `imageUrl` for that attachment, use it.
+
 Pages start at 1. Proof and market history pages accept up to 50 records, and RoUtility trade observations return a fixed 20 per page. Follow pagination only where the next page can answer the specific question. Copy history rows are tracker observations. Repeated sightings, hidden owners and same-timestamp previous-owner markers can reflect how the tracker reports an event. Count distinct supported changes and describe gaps in coverage.

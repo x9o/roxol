@@ -156,10 +156,11 @@ function addProofs(result, proofs, ref) {
   for (const row of result.records ?? []) {
     const post = proofs[row.postId] ??= { discordUrl: row.discordUrl };
     if (row.attachments && !post.discord) {
-      const { postedAt, content, attachments } = row;
+      const { postedAt, content, attachments, attachmentLinks } = row;
       post.discord = { postedAt, ...(content ? { content: content.slice(0, 1200) } : {}),
         ...(content?.length > 1200 ? { contentTruncated: true } : {}),
-        ...(attachments.length ? { attachments } : {}) };
+        ...(attachments.length ? { attachments } : {}),
+        ...(attachmentLinks?.length ? { attachmentLinks } : {}) };
     }
     const review = row.reviewed ?? (row.baskets ? row : null);
     if (review && !post.reviewed) {

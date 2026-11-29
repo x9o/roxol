@@ -163,8 +163,15 @@ export function createDiscordProofClient(env = process.env, {
       }).map((post) => ({ ...post, attachments: attachmentReferences(post, terms) }));
       return { ...details, records: matched, count: matched.length };
     };
-    return cacheMs ? market.cached(results, key) || market.remember(results, key, lookup(), 80,
-      ({ partial }) => partial ? Math.min(cacheMs, 30_000) : cacheMs) : lookup();
+    const result = await (cacheMs ? market.cached(results, key) || market.remember(results, key, lookup(), 80,
+      ({ partial }) => partial ? Math.min(cacheMs, 30_000) : cacheMs) : lookup());
+    return { ...result, records: result.records.map((post) => {
+      const attachmentLinks = post.attachments.flatMap((attachment) => {
+        const imageUrl = images.get(attachment)?.url;
+        return imageUrl ? [{ attachment, imageUrl }] : [];
+      });
+      return { ...post, ...(attachmentLinks.length ? { attachmentLinks } : {}) };
+    }) };
   }
 
   async function readImage(reference) {
@@ -172,7 +179,8 @@ export function createDiscordProofClient(env = process.env, {
     const known = images.get(reference);
     if (!known) return null;
     const download = (url) => downloadProofImage(url, { credentials: "omit", redirect: "error",
-      signal: AbortSignal.timeout(8_000) }, request).catch(() => null);
+      signal: AbortSignal.timeout(8_000) }, request)
+      .then((image) => image && { ...image, imageUrl: url }).catch(() => null);
     const image = await download(known.url);
     if (image) return image;
 

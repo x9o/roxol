@@ -203,7 +203,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await readLiveProofs({ id: assetId, kind: "asset" });
   const viewProof = (attachment) => client.callTool({ name: "get_trade_proof_image", arguments: { attachment } });
   const image = await viewProof(attachment);
-  assert.deepEqual(image.structuredContent, { attachment, status: "ok", mimeType: "image/png" });
+  assert.deepEqual(image.structuredContent, { attachment, status: "ok", mimeType: "image/png", imageUrl: cdnUrl(imageId) });
   assert.deepEqual(image.content, [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
   const unavailable = await viewProof(unavailableAttachment);
   assert.equal(unavailable.structuredContent.status, "unavailable");
@@ -313,6 +313,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(older.records[0].discordUrl, link);
   assert.equal(older.records[0].content, tradeCaption);
   assert.deepEqual(older.records[0].attachments, [attachment]);
+  assert.deepEqual(older.records[0].attachmentLinks, [{ attachment, imageUrl: cdnUrl(imageId) }]);
 
   const parsed = await call("get_trade_proofs", { ...proofArgs, readScreenshots: true, limit: 1, page: 2 });
   const [screenshot] = parsed.records[0].screenshots;
@@ -380,6 +381,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(context.proofOrigin, live.proofOrigin);
   assert.equal(context.proofs[postId].discordUrl, link);
   assert.deepEqual(context.proofs[postId].screenshots, [screenshot]);
+  assert.deepEqual(context.proofs[postId].discord.attachmentLinks, [{ attachment, imageUrl: cdnUrl(imageId) }]);
   assert.deepEqual(context.items[givenKey].proofs.postIds, context.items["asset:9"].proofs.postIds);
 
   const byCopy = await call("get_trade_context", {
@@ -549,10 +551,14 @@ test("Discord proof images refresh a signed URL without changing its attachment 
   assert.equal(result.count, 1);
   const [reference] = result.records[0].attachments;
   assert.equal(reference, `discord-attachment:${postId}:${attachmentId}`);
+  assert.deepEqual(result.records[0].attachmentLinks, [{ attachment: reference, imageUrl: `${imageUrl}?sig=2` }]);
   assert.equal(await readProofs.readImage(imageUrl), null);
-  assert.equal((await readProofs.readImage(reference)).mime, "png");
+  const image = await readProofs.readImage(reference);
+  assert.equal(image.mime, "png");
+  assert.equal(image.imageUrl, `${imageUrl}?sig=3`);
   assert.deepEqual(downloaded, [`${imageUrl}?sig=2`, `${imageUrl}?sig=3`]);
-  assert.equal((await readProofs(item)).records[0].attachments[0], reference);
+  assert.deepEqual((await readProofs(item)).records[0].attachmentLinks,
+    [{ attachment: reference, imageUrl: `${imageUrl}?sig=3` }]);
   assert.equal(searches, 3);
 });
 
