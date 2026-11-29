@@ -344,6 +344,15 @@
   overflow-wrap: anywhere;
 }
 .trade-request-item:has(.roxol-card) { height: auto; }
+
+/* Let selected trade cards and their list grow before Roblox lays out the offer totals. */
+.trade-list-detail-offer
+  :is(.hlist, .item-cards, .item-cards-stackable, .item-card, .trade-item-card,
+    .grid-item-container, .item-card-container, .trade-request-item):has(.roxol-card:not([hidden])) {
+  height: auto;
+  max-height: none;
+}
+
 .roxol-trade-chip-label { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
 .roxol-trade-chip-label .roxol-icon { width: 1em; height: 1em; margin: 0; }
 .roxol-trade-chip strong { color: inherit; font-weight: 700; }
