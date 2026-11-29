@@ -174,6 +174,17 @@
       const { items } = await readUtility();
       return { value: items?.get(route.id)?.value ?? null };
     },
+    async "roxol:market-trade-routility-values"(message, route) {
+      if (route.page !== "trades" || !Array.isArray(message.assetIds) || message.assetIds.length > 8) {
+        return { status: "unavailable" };
+      }
+      const ids = new Set(message.assetIds.map(idOf).filter(Boolean));
+      if (!ids.size) return { status: "ok", values: {} };
+      const { items } = await readUtility();
+      if (!items) return { status: "unavailable" };
+      const values = Object.fromEntries([...ids].map((id) => [id, items.get(id)?.value ?? null]));
+      return { status: "ok", values };
+    },
     "roxol:market-resale"(message) {
       const item = targetOf(message.item?.kind, message.item?.id);
       return item ? readResale(item) : { status: "unavailable" };

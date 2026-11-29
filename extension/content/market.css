@@ -310,12 +310,20 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   inline-size: 100%;
   margin: 0;
   padding-block: 12px;
   color: inherit;
   font: inherit;
+}
+
+.roxol-trade-value-comparisons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: inherit;
+  max-inline-size: 100%;
 }
 
 .roxol-trade-chip {
@@ -325,7 +333,7 @@
   justify-content: center;
   gap: 2px 8px;
   max-width: 100%;
-  padding: 6px 10px;
+  padding: 6px 7px;
   border: 1px solid var(--roxol-line);
   border-radius: var(--roxol-radius);
   background: var(--roxol-paper);

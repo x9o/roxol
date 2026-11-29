@@ -27,6 +27,7 @@
   let selection;
   let priorDetail;
   let comparison;
+  let utilityQuote;
   let view;
   let preferences;
 
@@ -236,13 +237,33 @@
     return gross == null ? null : Math.round(gross * 0.7);
   }
 
-  function total({ prices, robux }, metric) {
+  function loadUtilityQuote(offers) {
+    const assetIds = [...new Set(offers.flatMap(({ prices }) => prices
+      .filter(({ target }) => target?.kind === "asset").map(({ target }) => target.id)))].sort();
+    const key = assetIds.join(",");
+    if (utilityQuote?.key === key) return utilityQuote.result;
+    const quote = { key };
+    utilityQuote = quote;
+    void ui.request("trade-routility-values", { assetIds }).then((result) => {
+      if (utilityQuote !== quote) return;
+      quote.result = result;
+      scan();
+    });
+  }
+
+  function total({ prices, robux }, metric, utilityPrices) {
     if (robux == null) return null;
     let sum = BigInt(robux);
     for (const item of prices) {
       const meta = metadata(item.target);
       if (metric === "Value" && meta?.pending) return null;
-      const figure = metric === "RAP" ? item.rap : ui.cardValue({ rap: item.rap, rolimons: meta?.data?.rolimons }).amount;
+      let figure = item.rap;
+      if (metric === "Value") figure = ui.cardValue({ rap: item.rap, rolimons: meta?.data?.rolimons }).amount;
+      if (metric === "RoUtility") {
+        if (!item.target || !utilityPrices) return null;
+        const assigned = item.target.kind === "asset" ? utilityPrices[item.target.id] : null;
+        if (assigned > 0) figure = assigned;
+      }
       if (figure == null) return null;
       sum += BigInt(figure);
     }
@@ -340,7 +361,7 @@
     return row;
   }
 
-  function renderOfferTotals(offers, values, demands) {
+  function renderOfferTotals(offers, values, utilityValues, demands) {
     const active = new Set();
     for (const [side, { offer }] of offers.entries()) {
       const rap = offer.querySelector(".robux-line:not(.roxol-market, .ng-hide, [ng-show]) .robux-line-amount .robux-line-value.text-robux-lg");
@@ -350,25 +371,32 @@
       let widget = offerTotals.get(rap);
       if (!widget) {
         const suffix = ui.element("span", "roxol-market roxol-trade-rap-label", " (RAP)");
-        const valueFigure = ui.element("span", "roxol-trade-total-figure robux-line-value text-robux-lg");
-        const number = ui.element("span", "");
-        valueFigure.append(ui.icon("rolimons"), number);
+        const amount = rap.closest(".robux-line-amount");
+        const valueRows = [["Rolimon’s Value:", "rolimons"], ["RoUtility Value:", "routility"]].map(([label, icon]) => {
+          const number = ui.element("span", "");
+          const figure = ui.element("span", "roxol-trade-total-figure robux-line-value text-robux-lg");
+          figure.append(ui.icon(icon), number);
+          return { row: offerTotalRow(line, amount, label, figure), number };
+        });
         const demandFigure = ui.element("span", "roxol-trade-total-figure robux-line-value text-robux-lg");
         const bars = ui.element("span", "roxol-trade-demand-bars");
         bars.setAttribute("aria-hidden", "true");
         for (let bar = 1; bar <= 5; bar++) bars.append(ui.element("span", ""));
         const score = ui.element("span", "roxol-number");
         demandFigure.append(bars, score);
-        const amount = rap.closest(".robux-line-amount");
-        const valueRow = offerTotalRow(line, amount, "Rolimon’s Value:", valueFigure);
         const demandRow = offerTotalRow(line, amount, "Demand:", demandFigure);
-        widget = { suffix, valueRow, number, demandRow, bars, score };
+        widget = { suffix, valueRows, demandRow, bars, score };
         offerTotals.set(rap, widget);
       }
-      const value = values?.[side];
-      widget.valueRow.hidden = value == null;
-      const formatted = value == null ? "" : ui.format(value);
-      if (widget.number.textContent !== formatted) widget.number.textContent = formatted;
+      const [rolimon, routility] = widget.valueRows;
+      for (const [entry, value, visible] of [
+        [rolimon, values?.[side], values?.[side] != null],
+        [routility, utilityValues?.[side], !!utilityValues],
+      ]) {
+        entry.row.hidden = !visible;
+        const formatted = visible ? ui.format(value) : "";
+        if (entry.number.textContent !== formatted) entry.number.textContent = formatted;
+      }
       const demand = demands?.[side];
       widget.demandRow.hidden = !demand;
       if (demand) {
@@ -384,23 +412,26 @@
         }
       }
       if (rap.nextElementSibling !== widget.suffix) rap.after(widget.suffix);
-      if (line.nextElementSibling !== widget.valueRow || widget.valueRow.nextElementSibling !== widget.demandRow) {
-        line.after(widget.valueRow, widget.demandRow);
+      if (line.nextElementSibling !== rolimon.row || rolimon.row.nextElementSibling !== routility.row ||
+          routility.row.nextElementSibling !== widget.demandRow) {
+        line.after(rolimon.row, routility.row, widget.demandRow);
       }
     }
-    for (const [rap, { suffix, valueRow, demandRow }] of offerTotals) {
+    for (const [rap, { suffix, valueRows, demandRow }] of offerTotals) {
       if (active.has(rap)) continue;
       suffix.remove();
-      valueRow.remove();
+      for (const { row } of valueRows) row.remove();
       demandRow.remove();
       offerTotals.delete(rap);
     }
   }
 
-  function comparisonChip(label, give, receive) {
+  function comparisonChip(label, icon, give, receive) {
     const chip = ui.element("span", "roxol-trade-chip");
     const caption = ui.element("span", "roxol-trade-chip-label", label);
-    caption.prepend(ui.icon(label === "RAP" ? "robux" : "rolimons"));
+    const mark = ui.icon(icon);
+    if (icon === "routility") mark.alt = "RoUtility";
+    caption.prepend(mark);
     chip.append(caption);
     if (give == null || receive == null) {
       chip.append(ui.element("span", "", "Unavailable"));
@@ -411,11 +442,12 @@
     const figure = ui.element("strong", "roxol-number", `${signed.format(delta)}${change}`);
     figure.dataset.direction = delta > 0n ? "up" : delta < 0n ? "down" : "flat";
     chip.append(figure);
-    chip.title = `Give ${ui.format(give)} · Receive ${ui.format(receive)}`;
+    const source = icon === "routility" ? "RoUtility Value: " : "";
+    chip.title = `${source}Give ${ui.format(give)} · Receive ${ui.format(receive)}`;
     return chip;
   }
 
-  function mountComparison(next, offers, values) {
+  function mountComparison(next, offers, values, utilityValues) {
     const [first, second] = next.displayed;
     if (!comparison) {
       comparison = ui.element("div", "roxol-market roxol-trade-comparison");
@@ -423,11 +455,17 @@
       comparison.setAttribute("aria-label", "Trade comparison, receive minus give");
       comparison.setAttribute("aria-live", "polite");
     }
-    const totals = [["RAP", ...offers.map((offer) => total(offer, "RAP"))], ["Value", ...values]];
+    const totals = [
+      ["RAP", "robux", ...offers.map((offer) => total(offer, "RAP"))],
+      ["Value", "rolimons", ...values],
+      ["Value", "routility", ...utilityValues],
+    ];
     const signature = totals.map((row) => row.join("|")).join("/");
     if (comparison.dataset.totals !== signature) {
-      for (const chip of comparison.querySelectorAll(".roxol-trade-chip")) chip.remove();
-      comparison.prepend(...totals.map((row) => comparisonChip(...row)));
+      const [rap, ...valueChips] = totals.map((row) => comparisonChip(...row));
+      const valueGroup = ui.element("div", "roxol-trade-value-comparisons");
+      valueGroup.append(...valueChips);
+      comparison.replaceChildren(rap, valueGroup);
       comparison.dataset.totals = signature;
     }
     if (next.isForm) {
@@ -482,8 +520,10 @@
     renderCards(cards);
     if (preferences.tradeComparisons) {
       const values = offers?.map((offer) => total(offer, "Value"));
-      renderOfferTotals(next.offers, values, offers?.map(offerDemand));
-      if (offers) mountComparison(next, offers, values);
+      const quote = offers ? loadUtilityQuote(offers) : null;
+      const utilityValues = offers?.map((offer) => total(offer, "RoUtility", quote?.values));
+      renderOfferTotals(next.offers, values, utilityValues, offers?.map(offerDemand));
+      if (offers) mountComparison(next, offers, values, utilityValues);
       else {
         comparison?.remove();
         comparison = null;
@@ -503,6 +543,7 @@
       renderCards([]);
     }
     if (enabled || totals) {
+      utilityQuote = null;
       renderOfferTotals([]);
       comparison?.remove();
       comparison = null;
