@@ -31,9 +31,18 @@ Open a Limited in Roblox Marketplace to check its price, recent sales, and obser
 ![Silver King of the Night Marketplace listing with Best Price comparisons, Value, demand, and the recent sales preview](docs/screenshots/marketplace-sales-preview.png)
 
 - **View trades.** On supported Limited asset listings, select **View trades** to browse RoUtility's observed exchanges. Compare both sides at current Rolimon's Value, with RAP as a fallback. Expand **Valuation details** for the values, quantities, serials, and observation times RoUtility recorded where available. **Export viewed trades** saves the pages you've opened as JSON.
-- **Trade overpay.** Enter a Discord credential with access to Rolimon’s `value-requests` channel in **Roxol → Item pages → Discord proof token**, then refresh the Limited’s listing. Use the same credential as `ROXOL_DISCORD_TOKEN` if you already configured MCP. The extension saves the credential locally in your browser profile and sends it only to Discord search. **Median OP** and **Mean OP** summarize the same positive, fee-adjusted overpays from downgrade proofs. Expand **Qualifying proofs** to see the trades behind both figures. Select a date to view the screenshot or open the original Discord post. [Calculation details](tools/overpay/README.md#historical-overpay-statistics)
 
 > **Screenshot placeholder — Observed trades.** Show the **View trades** dialog with two item baskets and expanded **Valuation details**.
+
+- **Trade overpay.** Enter a Discord credential with access to Rolimon’s `value-requests` channel in **Roxol → Item pages → Discord proof token**, then refresh the Limited’s listing. Use the same credential as `ROXOL_DISCORD_TOKEN` if you already configured MCP. The extension saves the credential locally in your browser profile and sends it only to Discord search. **Median OP** and **Mean OP** summarize the same positive, fee-adjusted overpays from downgrade proofs. Expand **Qualifying proofs** to see the trades behind both figures. Select a date to view the screenshot or open the original Discord post. [Calculation details](tools/overpay/README.md#historical-overpay-statistics)
+
+The Black Iron Antlers listing shows the median and mean overpay from five qualifying trades.
+
+![Black Iron Antlers Marketplace listing with a median overpay of 1,400 and a mean overpay of 1,624.2](docs/screenshots/marketplace-trade-overpay.png)
+
+Expand **Qualifying proofs** to see each trade’s date, items given and received, and overpay amount.
+
+![Expanded Qualifying proofs list for Black Iron Antlers showing all five trades](docs/screenshots/marketplace-qualifying-proofs.png)
 
 Supported Roblox profiles and inventories also show RAP and Value totals for loaded copies, a paginated item breakdown, serials where available, and RoliBadges.
 
