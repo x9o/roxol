@@ -720,9 +720,7 @@ const RoxolMarketUI = (() => {
       Number.isFinite(average) && average >= 0 ? dailySalesFormat.format(average) : null);
     if (cardOverlay && indicators) {
       if (meta?.demand) {
-        const badge = cardBadge(`Demand: ${meta.demand} (${meta.demandRating}/5)`, null, "demand", meta.demandRating);
-        badge.dataset.demand = meta.demand.toLowerCase();
-        cardOverlay.prepend(badge);
+        cardOverlay.prepend(cardBadge(`Demand: ${meta.demand} (${meta.demandRating}/5)`, null, "demand", meta.demandRating));
       } else {
         dailySales.then((figure) => {
           if (!cardOverlay.isConnected) return;

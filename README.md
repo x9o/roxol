@@ -52,6 +52,8 @@ Expand **Qualifying proofs** to see each trade’s date, items given and receive
 
 ![Expanded Qualifying proofs list for Black Iron Antlers showing all five trades](docs/screenshots/marketplace-qualifying-proofs.png)
 
+The demand badge in the top-left corner of a Limited item card displays its rating in white on a black background at every demand level.
+
 Supported Roblox profiles and inventories also show RAP and Value totals for loaded copies, a paginated item breakdown, serials where available, and RoliBadges.
 
 ![Roblox profile Collections with Roxol Value, demand badges, and sales history buttons on Limited cards](docs/screenshots/profile-collections.png)

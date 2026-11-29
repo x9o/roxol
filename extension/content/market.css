@@ -208,16 +208,12 @@
   left: 3px;
 }
 .roxol-market.roxol-card-overlay .roxol-button.roxol-card-demand {
-  background: var(--roxol-demand-background, var(--roxol-selected));
-  color: var(--roxol-demand-color, var(--roxol-ink));
+  background: #000;
+  color: #fff;
   border-color: transparent;
   font-weight: 700;
   line-height: 13px;
 }
-.roxol-card-overlay .roxol-card-demand[data-demand="amazing"] { --roxol-demand-background: #ffe082; --roxol-demand-color: #533708; }
-.roxol-card-overlay .roxol-card-demand[data-demand="high"] { --roxol-demand-background: #e9d5ff; --roxol-demand-color: #5e2389; }
-.roxol-card-overlay .roxol-card-demand[data-demand="normal"] { --roxol-demand-background: #c2efd1; --roxol-demand-color: #185239; }
-.roxol-card-overlay .roxol-card-demand:is([data-demand="low"], [data-demand="terrible"]) { --roxol-demand-background: #ffd5d1; --roxol-demand-color: #851d22; }
 .roxol-card-overlay .roxol-button.roxol-card-daily-sales {
   display: block;
   max-width: calc(100% - 59px);
