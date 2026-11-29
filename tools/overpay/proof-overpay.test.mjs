@@ -40,14 +40,18 @@ test("pools all dates and orients the full baskets around the focal owner", () =
   assert.deepEqual(result.trades[0].attachments, [image]);
 });
 
-test("uses only positive owner-side OP and preserves the signed evidence", () => {
+test("median and mean use the same positive owner-side OP and preserve the signed evidence", () => {
   const result = proofOverpay.summarize({ records: [
     post(1, "FI / Smaller + Third\n471k vs 495k"),
     post(2, "Smaller + Third / FI\n570k vs 600k"),
+    post(3, "FI / Smaller + Third\n10k vs 15k"),
+    post(4, "FI / Smaller + Third\n10k vs 15,001"),
+    post(5, "FI / Smaller + Third\n10k vs 10k"),
   ] }, item, feed);
-  assert.equal(result.median, 24000);
-  assert.equal(result.qualifyingProofCount, 1);
-  assert.deepEqual(result.trades.map(({ net }) => net), [24000, -30000]);
+  assert.equal(result.median, 5001);
+  assert.equal(result.mean, 34001 / 3);
+  assert.equal(result.qualifyingProofCount, 3);
+  assert.deepEqual(result.trades.map(({ net }) => net), [24000, -30000, 5000, 5001, 0]);
 });
 
 test("credits incoming Robux after fees and debits all outgoing Robux", () => {
@@ -80,6 +84,7 @@ test("a lowball and an even trade leave the benchmark empty", () => {
     post(2, "Smaller + Third / FI\n11k vs 11k"),
   ] }, item, feed);
   assert.equal(result.median, null);
+  assert.equal(result.mean, null);
   assert.equal(result.qualifyingProofCount, 0);
   assert.deepEqual(result.trades.map(({ net }) => net), [-1000, 0]);
 });

@@ -2,7 +2,7 @@ const RoxolOverpay = (() => {
   const ui = RoxolMarketUI;
   const { element, tradingFigure: figure, tradingStat: stat } = ui;
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-  const proofChannel = "https://discord.com/channels/415246288779608064/535250426061258753";
+  const summaryNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
   async function showProof(trade, label) {
     const body = ui.showDialog(`Trade proof · ${label}`);
@@ -37,8 +37,10 @@ const RoxolOverpay = (() => {
   function proofRow(trade) {
     const row = element("li", "roxol-overpay-trade");
     const details = element("div");
-    const given = element("div", "roxol-overpay-basket", `Give ${trade.given}`);
-    const received = element("div", "roxol-overpay-basket", `Receive ${trade.opposite}`);
+    const given = element("div", "roxol-overpay-basket");
+    given.append(element("span", "", "Give "), trade.given);
+    const received = element("div", "roxol-overpay-basket");
+    received.append(element("span", "", "Receive "), trade.opposite);
     const label = Number.isFinite(Date.parse(trade.date)) ? date.format(new Date(trade.date)) : "View proof";
     const proof = trade.attachments.length
       ? element("button", "roxol-link roxol-proof-trigger", label)
@@ -48,77 +50,58 @@ const RoxolOverpay = (() => {
       proof.setAttribute("aria-label", `Open proof attachments for ${label}`);
       proof.addEventListener("click", () => void showProof(trade, label));
     }
-    details.append(given, received, proof);
+    proof.classList.add("roxol-overpay-date");
+    details.append(proof, given, received);
     const value = element("div", "roxol-overpay-trade-values");
     value.append(figure(trade.net));
     row.append(details, value);
     return row;
   }
 
-  function render(panel, data, assetId) {
-    if (data.median !== null) {
-      const rate = element("dl", "roxol-overpay-rate");
-      rate.append(stat("Median OP", ui.format(data.median)));
-      const count = data.qualifyingProofCount;
-      panel.append(rate, element("p", "roxol-overpay-note",
-        `${ui.format(count)} qualifying ${count === 1 ? "proof" : "proofs"} · Receive when downgrading or pay when upgrading`));
-    }
-
-    const details = element("details", "roxol-disclosure roxol-overpay-details");
-    const stats = element("dl", "roxol-stat-grid");
-    stats.append(
-      stat("Proof posts", ui.format(data.postCount)),
+  function render(content, data) {
+    const rate = element("dl", "roxol-overpay-rate");
+    rate.append(
+      stat("Median OP", summaryNumber.format(data.median)),
+      stat("Mean OP", summaryNumber.format(data.mean)),
     );
-    if (data.unpricedPosts) stats.append(stat("Unpriced posts", ui.format(data.unpricedPosts)));
-    details.append(
-      element("summary", "", "Estimate details"), stats,
-      element("p", "roxol-overpay-note",
-        "Each proof in the list contributes to the median. Incoming Robux count after fees and outgoing Robux count in full. The audit includes every priced downgrade."),
-    );
-    const download = ui.button("Download proof audit");
-    download.addEventListener("click", () => ui.downloadJson(`roxol-overpay-${assetId}.json`, {
-      assetId, source: data.channel, exportedAt: new Date().toISOString(), ...data,
-    }));
-    details.append(download);
-    panel.append(details);
-    const qualifyingProofs = data.trades.filter(({ net }) => net > 0);
-    if (!qualifyingProofs.length) return;
-
-    const history = element("details", "roxol-disclosure roxol-overpay-details roxol-overpay-history");
+    const history = element("details", "roxol-overpay-history");
     const list = element("ul", "roxol-overpay-trades");
-    history.append(element("summary", "", `Qualifying proofs (${ui.format(qualifyingProofs.length)})`), list);
+    history.append(element("summary", "", `Qualifying proofs (${ui.format(data.qualifyingProofCount)})`), list);
     history.addEventListener("toggle", () => {
-      if (history.open && !list.childElementCount) list.append(...qualifyingProofs.map(proofRow));
+      if (history.open && !list.childElementCount) {
+        list.append(...data.trades.filter(({ net }) => net > 0).map(proofRow));
+      }
     });
-    panel.append(history);
+    content.append(rate, history);
   }
 
   function mount(assetId, listingName) {
-    const panel = element("section", "roxol-market roxol-overpay");
-    panel.setAttribute("aria-label", "Trade proof overpay");
-    const header = element("header", "roxol-overpay-header");
-    header.append(element("h2", "roxol-trading-heading", "Trade proof overpay"),
-      ui.link("Rolimon’s proof channel", proofChannel, true));
+    const panel = element("section", "roxol-market roxol-overpay clearfix item-info-row-container");
+    const heading = element("h2", "roxol-overpay-label font-header-1 text-subheader text-label row-label", "Trade overpay");
+    const content = element("div", "roxol-overpay-content row-content");
     const status = element("p", "roxol-overpay-note", "Loading trade proofs…");
     status.setAttribute("role", "status");
-    panel.append(header, status);
+    content.append(status);
+    panel.append(heading, content);
 
     async function refresh() {
       const data = await ui.request("overpay", { assetId, listingName });
       if (data?.status !== "ok") {
         const messages = {
           no_discord_token: "Add your Discord proof token in the Roxol toolbar popup, then refresh.",
-          rate_limited: "Discord asked Roxol to slow down. Try again shortly.",
+          rate_limited: "Trade proofs are temporarily unavailable. Try again shortly.",
         };
         status.textContent = [401, 403].includes(data?.httpStatus)
-          ? "Discord denied access. Check the proof token in the Roxol toolbar popup and access to Rolimon’s proof channel."
-          : messages[data?.reason] ?? "Trade proof data is unavailable.";
+          ? "Check your Discord proof token and access to Rolimon’s proof channel."
+          : messages[data?.reason] ?? "Trade proofs are unavailable.";
         return;
       }
-      status.textContent = data.median === null ? "No overpay proofs." : "";
-      status.hidden = data.median !== null;
-      if (data.partial) panel.append(element("p", "roxol-overpay-note", "Roxol could search only part of Discord’s proof history."));
-      render(panel, data, assetId);
+      if (data.median === null) {
+        status.textContent = "No qualifying proofs.";
+        return;
+      }
+      status.remove();
+      render(content, data);
     }
 
     void refresh();

@@ -902,51 +902,71 @@ div:has(> .roxol-profile-native) { flex-wrap: wrap; }
 .roxol-valuation-table :is(th, td):not(:first-child) { text-align: end; }
 
 .roxol-overpay {
-  container-type: inline-size;
-  background: var(--roxol-paper);
-  border: 1px solid var(--roxol-line);
-  border-radius: var(--roxol-radius);
-  margin-block: 8px;
-  padding: 8px 10px 4px;
+  clear: both;
+  margin-block: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--color-shift-300, var(--roxol-line));
+}
+.roxol-overpay .roxol-overpay-label { margin-block: 0; }
+.roxol-overpay-content { min-inline-size: 0; }
+.roxol-overpay-rate {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  inline-size: 14rem;
   max-inline-size: 100%;
-  min-inline-size: 0;
+  margin: 0;
 }
-.roxol-overpay-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 5px;
-}
-.roxol-overpay-header .roxol-link { font-size: var(--roxol-text-small); }
-.roxol-overpay-rate { margin: 6px 0 8px; }
-.roxol-overpay-rate dt { font-size: .875rem; font-weight: 650; }
+.roxol-overpay-rate dt { color: var(--roxol-muted); font-size: .8125rem; font-weight: 500; }
 .roxol-overpay-rate dd {
   margin: 2px 0 0;
-  font-size: 1rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .roxol-overpay-note {
+  margin: 4px 0;
   color: var(--roxol-muted);
   font-size: var(--roxol-text-small);
 }
-.roxol-overpay-note { margin: 4px 0; }
-.roxol-overpay-details { border-top: 1px solid var(--roxol-line); }
-.roxol-overpay-details .roxol-stat-grid { margin-block: 3px 8px; }
-.roxol-overpay-details .roxol-button { margin-block: 3px 6px; }
-.roxol-overpay-history[open] .roxol-overpay-trades { max-block-size: 24rem; overflow: auto; }
-.roxol-overpay-trades, .roxol-overpay-basket { list-style: none; margin: 0; padding: 0; }
+.roxol-overpay-history { margin-block-start: 5px; }
+.roxol-overpay-history > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  inline-size: fit-content;
+  min-block-size: 32px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.roxol-overpay-history > summary::-webkit-details-marker { display: none; }
+.roxol-overpay-history > summary:hover { text-decoration: underline; }
+.roxol-overpay-history > summary::after {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.roxol-overpay-history[open] > summary::after { transform: translateY(1px) rotate(225deg); }
+.roxol-overpay-trades { list-style: none; margin: 0; padding: 0; max-block-size: min(36rem, 65dvh); overflow: auto; }
 .roxol-overpay-basket { overflow-wrap: anywhere; }
-.roxol-overpay-basket li { display: inline; }
-.roxol-overpay-basket li + li::before { content: " · "; }
+.roxol-overpay-basket span { color: var(--roxol-muted); }
 .roxol-overpay-trade {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  padding-block: 4px;
-  border-bottom: 1px solid var(--roxol-line);
+  align-items: start;
+  gap: 12px;
+  padding-block: 9px;
+  border-block-start: 1px solid var(--color-shift-300, var(--roxol-line));
 }
-.roxol-overpay-trade-values { display: grid; align-content: center; text-align: end; font-weight: 600; }
+.roxol-overpay .roxol-overpay-date { display: inline-block; margin-block-end: 3px; font-weight: 600; }
+.roxol-overpay-trade-values { text-align: end; font-weight: 700; }
+.roxol-overpay-trade-values [data-direction="up"] { color: var(--roxol-up); }
 .roxol-proof-trigger {
   background: none;
   border: 0;
@@ -969,6 +989,7 @@ div:has(> .roxol-profile-native) { flex-wrap: wrap; }
   .roxol-history-tables { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
+  .roxol-overpay-rate { inline-size: auto; max-inline-size: 14rem; }
   .roxol-dialog .roxol-button { min-height: 32px; }
   .roxol-dialog-body, .roxol-dialog-header { padding-inline: 10px; }
 }

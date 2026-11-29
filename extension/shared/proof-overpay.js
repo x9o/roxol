@@ -136,8 +136,9 @@ const RoxolProofOverpay = (() => {
     const positive = trades.map(({ net }) => net).filter((net) => net > 0).sort((a, b) => a - b);
     const count = positive.length;
     const median = count ? (positive[Math.floor(count / 2)] + positive[Math.ceil(count / 2) - 1]) / 2 : null;
+    const mean = count ? positive.reduce((sum, net) => sum + net, 0) / count : null;
     return {
-      status: "ok", channel, trades, median, qualifyingProofCount: count,
+      status: "ok", channel, trades, median, mean, qualifyingProofCount: count,
       postCount: seenPosts.size, unpricedPosts: seenPosts.size - trades.length,
       partial,
     };

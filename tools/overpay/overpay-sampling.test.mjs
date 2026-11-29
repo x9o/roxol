@@ -184,6 +184,7 @@ test("Marketplace fetches Discord proofs and preserves RoUtility trade history",
   const read = startWorker();
   const [first, second, history] = await Promise.all([read(), read(), read("trade-history", { page: 1 })]);
   assert.deepEqual([first.median, second.median], [12, 12]);
+  assert.equal(first.mean, 12);
   assert.equal(first.qualifyingProofCount, 1);
   assert.equal(first.partial, false);
   assert.equal(first.trades[0].attachments[0], imageUrl);
