@@ -66,7 +66,7 @@ Sign in and open Roblox **Trades**. Roxol adds comparisons to the trade lists, t
 - **Compare both offers.** Open a trade or build an offer to see separate rows for Total Value (RAP), Rolimon's Value, RoUtility Value, and average Demand across rated copies. Each row follows Roblox's trade layout with the label on the left and the figure on the right. The badges between the offers show the signed RAP, Rolimon's Value, and RoUtility Value differences. RoUtility totals use its published values and fall back to Roblox RAP for items without a RoUtility value when the feed is available. Roxol counts outgoing Robux in full and incoming Robux after the trade fee. Use **RoUtility offer comparisons** in the popup to control the RoUtility totals and comparison badge.
 - **Inspect individual items.** Trade and inventory-picker cards show RAP, Value or a labeled fallback, demand or average daily sales, and projected warnings where available. Selected trade cards expand to fit both values, including when an item name wraps. Open an item's sales history or follow the arrow beside either value to open the provider's listing. Tracked items without an assigned RoUtility value show a labeled Roblox RAP fallback when available. Use **RoUtility item cards** in the popup to control the RoUtility line independently of the offer totals.
 
-![Roblox Trades showing both offers, their RAP, Value, and demand totals, and the signed RAP and Value differences between them](docs/screenshots/roblox-trades.png)
+![Completed Roblox trade showing both offers, Robux after fees, demand, and gains in RAP, Rolimon’s Value, and RoUtility Value](docs/screenshots/roblox-trades.png)
 
 ## Connect Roxol MCP
 
