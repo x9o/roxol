@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseEnv } from "node:util";
 
 const host = "127.0.0.1";
+const watchLauncher = process.argv.includes("--watch-launcher");
 const shutdown = new AbortController();
 const { signal } = shutdown;
 const processes = [];
@@ -21,6 +22,13 @@ function stop() {
 
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
+if (watchLauncher) {
+  process.stdin.once("end", stop);
+  process.stdin.once("error", stop);
+  process.stdout.on("error", stop);
+  process.stderr.on("error", stop);
+  process.stdin.resume();
+}
 
 function findCloudflared() {
   const directories = [
@@ -95,6 +103,7 @@ try {
     throw error;
   }
   await new Promise((resolve) => portCheck.close(resolve));
+  signal.throwIfAborted();
 
   const localUrl = `http://${host}:${port}`;
   const tunnelName = ngrokHost ? "ngrok" : "Cloudflare";
@@ -124,9 +133,9 @@ try {
   if (!ngrokHost) {
     await waitFor(() => tunnelLog.includes("Registered tunnel connection"), "Cloudflare to connect", 30_000);
   }
-  console.log(`\nChatGPT MCP URL\n${mcpUrl}\n\nKeep this window open. Press Ctrl+C to stop Roxol and ${tunnelName}.`);
+  console.log(`\nChatGPT MCP URL\n${mcpUrl}\n\nKeep the launcher open while using Roxol. Close the launcher or press Ctrl+C to stop Roxol and ${tunnelName}.`);
   try {
-    await waitFor(() => initialize(mcpUrl), "Roxol to answer through Cloudflare", 10_000);
+    await waitFor(() => initialize(mcpUrl), `Roxol to answer through ${tunnelName}`, 10_000);
     console.log("Public MCP check passed.");
   } catch {
     signal.throwIfAborted();
@@ -143,6 +152,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
+  if (watchLauncher) process.stdin.pause();
   for (const child of processes.reverse()) {
     if (child.exitCode === null && child.signalCode === null) child.kill();
   }

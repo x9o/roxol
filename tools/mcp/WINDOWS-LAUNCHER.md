@@ -21,7 +21,7 @@ The launcher uses port `8788` by default. The Roxol server loads `ROXOL_DISCORD_
 
 ## Stop or restart
 
-Press **Ctrl+C** in the launcher window to stop Roxol and its tunnel. If Windows asks whether to terminate the batch job, type **Y**. Double-click the launcher again to restart both.
+Close the launcher window or press **Ctrl+C** to stop Roxol and its tunnel. If Windows asks whether to terminate the batch job after **Ctrl+C**, type **Y**. The launcher cleans up both processes on exit, including when ngrok is installed from the Microsoft Store. Double-click the launcher again to restart both.
 
 Each new Quick Tunnel gets a new URL. Paste the new address into ChatGPT after a reboot or tunnel restart. A named Cloudflare Tunnel with a hostname on your domain can keep the URL stable. [Cloudflare tunnel documentation](https://developers.cloudflare.com/tunnel/concepts/)
 

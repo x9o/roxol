@@ -76,7 +76,7 @@ In a ChatGPT workspace with skill uploads enabled, open **Plugins → Skills →
 
 ### Stop or restart
 
-Press **Ctrl+C** in each PowerShell window to stop Roxol and the tunnel. Next time, start at step 2. Each Quick Tunnel restart generates a new hostname. Use it when starting Roxol and update the server URL in ChatGPT.
+If you use the Windows launcher, close its window or press **Ctrl+C** to stop Roxol and the tunnel together. If you started them manually, press **Ctrl+C** in each PowerShell window and start at step 2 next time. Each Quick Tunnel restart generates a new hostname. Use it when starting Roxol and update the server URL in ChatGPT.
 
 For a stable URL, use a named tunnel pointing at the same loopback address. For access while your PC is off, run Roxol on an always-on host. A managed host can set `ROXOL_MCP_BIND=0.0.0.0` and `ROXOL_MCP_PUBLIC_HOST` to its public hostname. [Named tunnel setup](https://developers.cloudflare.com/tunnel/get-started/)
 
