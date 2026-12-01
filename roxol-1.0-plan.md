@@ -53,6 +53,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Enable searches on the configured ChatGPT tunnel endpoint.
 - [x] Pace community searches by Discord server, respect cooldowns, and reuse recent or in-flight searches.
 - [x] Verify live results with a current Discord credential that can read the five channels.
+- [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and result-limit filters.
 - [ ] Retrieve publicly accessible inventories with item quantities, UAIDs, and known trading availability.
 - [ ] Retrieve publicly available owners of specified items.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
@@ -105,6 +106,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [ ] Test historical skill verdicts using only information available at the time of each trade.
 - [ ] Test UAID screening for false positives and gaps in ownership coverage.
 - [x] Test discussion retrieval, alias matching, item grouping, deduplication, and channel access failures with MCP fixtures.
+- [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
 - [ ] Test interpretation of community sentiment, trading terminology, and item references.
 - [ ] Verify both skills apply the same assessment method.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.

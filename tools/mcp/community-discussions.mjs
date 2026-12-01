@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
+import { findItems } from "./data.mjs";
 
 const { createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
 const channelSources = [
@@ -22,6 +23,38 @@ export const discussionInput = z.strictObject({
   items: z.array(item).min(1).max(4),
   limit: z.number().int().min(1).max(10).default(3).describe("Maximum posts per item across all channels."),
 });
+
+export const itemDiscussionInput = z.strictObject({
+  query: z.string().trim().min(1).max(100).describe("One Roblox Limited name, acronym, ID, or community nickname."),
+  aliases: item.shape.aliases.describe("Up to three additional names or nicknames for the same item."),
+  days: z.number().int().min(1).max(365).default(30).describe("Keep posts from the last N days in the fetched sample."),
+  community: z.enum([...new Set(channelSources.map(({ community }) => community))]).optional()
+    .describe("Search only this Discord community. Omit to search both."),
+  channel: z.enum([...new Set(channelSources.map(({ channel }) => channel))]).optional()
+    .describe("Search only this channel name. Pair with community to distinguish the two lounge channels."),
+  limit: z.number().int().min(1).max(20).default(8).describe("Maximum posts to return, newest first."),
+}).refine(({ community, channel }) =>
+  channelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
+  "Choose a channel in the selected community.");
+
+export async function getItemCommunityDiscussion({ query, aliases, days, community, channel, limit }, readDiscussions) {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const scope = { days, since, limit, ...(community && { community }), ...(channel && { channel }) };
+  const lookup = await findItems({ query, exact: true, limit: 5 });
+  if (lookup.total > 1) {
+    return { query, scope, status: "ambiguous_item", candidates: lookup.items, candidateCount: lookup.total };
+  }
+  const [resolved] = lookup.items;
+  if (!resolved && /^\d+$/.test(query)) {
+    return { query, scope, status: lookup.status === "ok" ? "not_found" : "unavailable", itemSources: lookup.sources };
+  }
+
+  const discussion = await readDiscussions({
+    items: [{ name: resolved?.name ?? query, acronym: resolved?.acronym, aliases }],
+    community, channel, since, limit,
+  });
+  return { query, scope, item: resolved ?? null, ...discussion };
+}
 
 function paceSearchRequests(request, intervalMs) {
   const queues = new Map();
@@ -68,28 +101,32 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
   requestIntervalMs = 500 } = {}) {
   const token = env.ROXOL_DISCORD_TOKEN?.trim();
   const pacedRequest = paceSearchRequests(request, requestIntervalMs);
-  const searches = channelSources.map(({ source }) => ({
+  const searches = channelSources.map((channelInfo) => ({
+    channelInfo,
     search: createDiscordSearch(token, pacedRequest, {
-      source, maxPages: 1, includeAttachments: false, invalidResponse: "invalid_discussion_response",
+      source: channelInfo.source, maxPages: 1, includeAttachments: false, invalidResponse: "invalid_discussion_response",
     }),
     cache: new Map(),
   }));
 
-  return async ({ items, limit }) => {
+  return async ({ items, limit, community, channel, since }) => {
     const itemTerms = items.map(({ name, acronym, aliases = [] }) => searchTerms(name, acronym, ...aliases));
     const terms = searchTerms(null, null, ...itemTerms.flat());
     const key = JSON.stringify(terms);
     const unavailable = !enabled ? "public_mcp_disabled" : !token ? "no_discord_token" :
       !terms.length ? "no_item_search_terms" : null;
-    const results = unavailable
-      ? channelSources.map(() => ({ status: "unavailable", reason: unavailable, records: [] }))
-      : await Promise.all(searches.map(({ search, cache }) =>
-        market.cached(cache, key) || market.remember(cache, key, search(terms), 80,
-          ({ reason }) => reason ? 5000 : 60_000)));
+    const selected = searches.filter(({ channelInfo }) =>
+      (!community || channelInfo.community === community) && (!channel || channelInfo.channel === channel));
+    const results = await Promise.all(selected.map(({ search, cache }) => unavailable
+      ? { status: "unavailable", reason: unavailable, records: [] }
+      : market.cached(cache, key) || market.remember(cache, key, search(terms), 80,
+        ({ reason }) => reason ? 5000 : 60_000)));
     const latest = new Map();
     for (const [index, result] of results.entries()) {
       for (const post of result.records) {
-        if (!latest.has(post.postId)) latest.set(post.postId, { ...post, source: index });
+        if ((!since || post.postedAt >= since) && !latest.has(post.postId)) {
+          latest.set(post.postId, { ...post, source: index });
+        }
       }
     }
     const ordered = [...latest.values()].sort((a, b) => b.postedAt.localeCompare(a.postedAt) ||
@@ -98,13 +135,13 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     const groups = items.map(({ name }, index) => {
       const matches = matchingPosts(ordered, itemTerms[index]);
       const postIds = matches.slice(0, limit).map(({ postId, postedAt, source, content }) => {
-        posts[postId] ??= { postedAt, source, discordUrl: `${channelSources[source].source}/${postId}`,
+        posts[postId] ??= { postedAt, source, discordUrl: `${selected[source].channelInfo.source}/${postId}`,
           content: content.slice(0, 480), ...(content.length > 480 ? { contentTruncated: true } : {}) };
         return postId;
       });
       return { name, postIds, hasMore: matches.length > limit };
     });
-    const sources = results.map(({ records, ...result }, index) => ({ ...channelSources[index], ...result }));
+    const sources = results.map(({ records, ...result }, index) => ({ ...selected[index].channelInfo, ...result }));
     return { status: sources.some(({ status }) => status === "ok") ? "ok" : "unavailable",
       partial: sources.some(({ status, partial }) => status !== "ok" || partial),
       items: groups, posts, sources };
