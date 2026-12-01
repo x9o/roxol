@@ -1,7 +1,8 @@
 ## Repository workflow
 
-- After every implementation, review and update the relevant README files to reflect changes to behavior, setup, usage, or verification.
-- Commit the implementation and its README updates together. Write a commit subject that summarizes what changed and a commit body that explains why.
+- After each implementation, update `roxol-1.0-plan.md` to check off completed tasks. Split partially completed tasks into subtasks when needed so the remaining work stays visible.
+- Leave README files alone unless the task explicitly calls for a README update.
+- Commit the implementation and its checklist updates together. Write a commit subject that summarizes what changed and a commit body that explains why.
 - Push the completed commit to the corresponding branch on GitHub and verify that its branch tip matches the local commit.
 
 ## External Data & API Rules

@@ -1,0 +1,119 @@
+# Roxol development plan
+
+Automate trade research, evaluation, and discovery while keeping trade execution manual. Perform calculations deterministically and use the LLM for qualitative judgments.
+
+## 1. Update existing MCP tools
+
+### `get_trade_context`
+
+- [x] Return standardized market statistics for each distinct item, including RAP, Value and its basis, demand, trend, and recent market activity.
+- [x] Include the shared reseller-depth snapshot per item with up to 20 cheapest asks, total listings, counts below assigned Value and RAP, lowest-ask percentages against both benchmarks, retrieval time, and coverage.
+- [x] Retrieve independent market and proof data concurrently.
+- [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
+- [ ] Return comparable overpay (OP) statistics.
+- [ ] Include relevant community discussions.
+- [ ] Include UAID risk flags based on ownership patterns and credible reports.
+
+### `get_market_history`
+
+- [x] Return dated Value changes, tracked sales with RAP context, and Roblox daily resale prices and volume.
+- [ ] Calculate 7- and 30-day Value and RAP changes in this tool. `search_limiteds` already calculates changes over configurable windows.
+- [ ] Calculate sales frequency and green sales percentage.
+- [ ] Calculate volatility and changes in selling performance.
+
+### `get_trade_proofs`
+
+- [x] Extract structured baskets, quantities, and Robux from proof screenshots when screenshot reading is enabled. Return fee-adjusted differences where the displayed pricing basis and fee inputs support them.
+- [x] Merge overlapping live, indexed, and reviewed evidence by Discord post ID in live results.
+- [ ] Return structured upgrade or downgrade direction for comparable proofs.
+- [ ] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
+- [ ] Return median OP, OP range, and lowball frequency in MCP proof results.
+
+### `get_copy_history`
+
+- [x] Retrieve tracked ownership by UAID or collectible instance ID and expose available coverage and lookup status.
+- [ ] Detect rapid ownership changes and unusual transfer patterns.
+- [ ] Add copy identity mismatch checks to standalone history lookup. Trade-context validation already checks resolved copies against the supplied item and copy IDs.
+- [ ] Match copies against credible stolen-item reports where available.
+
+### `search_trade_ads`
+
+- [x] Filter by offered and requested items, upgrade or downgrade intent, and basket Value.
+- [ ] Filter by compatibility with a supplied inventory.
+
+### `search_limiteds`
+
+- [x] Filter by minimum 7- or 30-day resale volume and measured Value or RAP change. Return tracked sale prices and a median as supporting evidence.
+- [ ] Add filters for further liquidity and selling-performance metrics where coverage supports them.
+- [ ] Add historical stability filters based on volatility and past drops.
+
+## 2. Add new MCP capabilities
+
+- [ ] Search authorized community feeds by item name, acronym, and alias. Return relevant, timestamped messages grouped by item and deduplicated.
+- [ ] Retrieve publicly accessible inventories with item quantities, UAIDs, and known trading availability.
+- [ ] Retrieve publicly available owners of specified items.
+- [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
+- [ ] Expose a shared item profile that combines market data and calculated statistics for both skills.
+
+## 3. Build the shared item-assessment system
+
+### Deterministic analytics
+
+- [ ] Consolidate the calculations into a shared Roxol module and expose them through the shared item profile.
+- [x] Retrieve current Value, RAP, provider-specific valuations, demand ratings, recent market activity, and projection flags.
+- [x] Retrieve reseller depth and calculate 7- and 30-day resale volumes and historical Value and RAP changes in existing tools.
+- [x] Calculate historical OP distributions and sample counts in the standalone overpay analysis.
+- [ ] Integrate provider valuation discrepancies, typical OP, OP distribution, and comparable trade frequency into the shared profile.
+- [ ] Include sales frequency, green sales percentage, and reseller depth as liquidity measures.
+- [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.
+- [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
+- [ ] Add rule-based ownership anomaly detection and credible report matching.
+
+### Shared skill instructions
+
+- [ ] Write one assessment guide for both skills.
+  - [ ] Explain how to select genuinely comparable proofs and judge whether OP compensates for differences between items.
+  - [ ] Explain how to interpret community sentiment, trading slang, emerging demand, and advertised preferences.
+  - [ ] Explain how to resolve conflicting indicators and assess relative item quality and risk of a rise or drop.
+
+Use qualitative judgment without an arbitrary weighted score. The shared system runs inside Roxol without a separate AI server.
+
+## 4. Update the inbound skill
+
+- [x] Start with one trade-context call for both baskets and request ownership history when copy identifiers are available.
+- [x] Lead with W, L, or Fair. Reserve Fair for genuinely balanced trades and report net fee-adjusted OP or lowball, decisive reasoning, and supporting proofs.
+- [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
+- [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
+- [ ] Apply the shared assessment guide once it is available and incorporate the new market and UAID signals.
+- [ ] Remove confidence ratings from the output.
+
+## 5. Create the outbound skill
+
+- [ ] Use supplied inventory, trade ads, and compatible combinations to identify potential exchanges.
+- [ ] Compare candidates using the same assessment guide as the inbound skill.
+- [ ] Account for inventory availability, trade holds, counterparty preferences, item quality, and UAID risks.
+- [ ] Present candidate exchanges for manual review. Keep trade submission and Roblox session cookies outside the skill.
+
+## 6. Test and optimize
+
+- [x] Cover fee math, basket quantities, and OP direction with calculation fixtures.
+- [x] Test historical pricing against dated evidence in the standalone overpay analysis.
+- [ ] Test historical skill verdicts using only information available at the time of each trade.
+- [ ] Test UAID screening for false positives and gaps in ownership coverage.
+- [ ] Test interpretation of community sentiment, trading terminology, and item references.
+- [ ] Verify both skills apply the same assessment method.
+- [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
+- [ ] Measure end-to-end latency again as new data sources and analytics are added.
+
+## Development order
+
+1. Update existing MCP tools and deterministic analytics.
+2. Implement UAID risk screening.
+3. Implement community discussion retrieval.
+4. Create shared item-assessment instructions.
+5. Rewrite and test the inbound skill.
+6. Implement inventory and owner lookup.
+7. Create and test the outbound skill.
+8. Optimize performance.
+
+Community discussion access, inventory visibility, and reliable stolen-item reports remain dependencies. Future item performance and counterparty acceptance remain uncertain.
