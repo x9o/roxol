@@ -405,6 +405,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     assert.equal(data.records[0][key], value);
     assert.equal(data.hasMore, total > 1);
     assert.equal(data.total, total);
+    assert.deepEqual(data.summary.windows.map(({ days }) => days), [7, 30]);
+    assert.ok(data.summary.asOf);
   }
   const resale = await call("get_market_history", { id: assetId, series: "roblox_resale" });
   assert.deepEqual(resale.records.map(({ volume }) => volume), [4, null, 0]);

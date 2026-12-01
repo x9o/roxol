@@ -17,8 +17,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 ### `get_market_history`
 
 - [x] Return dated Value changes, tracked sales with RAP context, and Roblox daily resale prices and volume.
-- [ ] Calculate 7- and 30-day Value and RAP changes in this tool. `search_limiteds` already calculates changes over configurable windows.
-- [ ] Calculate sales frequency and green sales percentage.
+- [x] Calculate 7- and 30-day Value and RAP changes in this tool. `search_limiteds` already calculates changes over configurable windows.
+- [x] Calculate sales frequency and green sales percentage.
 - [ ] Calculate volatility and changes in selling performance.
 
 ### `get_trade_proofs`

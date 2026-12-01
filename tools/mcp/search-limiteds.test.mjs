@@ -72,6 +72,10 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
       });
     }
     const sales = url.pathname.match(/^\/(item|bundle)sales\/(\d+)$/);
+    if (sales?.[2] === "4") return new Response(`var item_sales = ${JSON.stringify({
+      timestamp_list: [secondsAt(4), secondsAt(3), secondsAt(2)],
+      sale_id_list: [1, 2, 3], sale_rap_list: [140000, null, 125000], sale_price_list: [140000, 138000, 140000],
+    })};`);
     if (sales) return new Response(`var item_sales = ${JSON.stringify({
       timestamp_list: [secondsAt(35), secondsAt(3), secondsAt(2)],
       sale_id_list: [1, 2, 3], sale_rap_list: [155000, 150000, 130000], sale_price_list: [155000, 138000, 140000],
@@ -89,7 +93,7 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
       const start = end - (id >= 100 ? 2000 : 20000);
       return new Response(`var value_changes = ${JSON.stringify([
         [secondsAt(2), id, type, 1, start, end],
-        [secondsAt(25), id, type, 1, null, start],
+        [secondsAt(25), id, type, 1, id === 1 && type === 1 ? 120000 : null, start],
       ])};`);
     }
     assert.match(url.pathname, /^\/v1\/assets\/\d+\/resale-data$/);
@@ -177,6 +181,7 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
   assert.equal(deferred.structuredContent.status, "rate_limited");
   assert.equal(deferred.structuredContent.httpStatus, undefined);
   assert.equal(deferred.structuredContent.retryAt, page.scope.retryAt);
+  assert.equal(deferred.structuredContent.summary.windows[1].valueChange.retryAt, page.scope.retryAt);
   assert.equal(historyRequests.length, beforeRetry);
 
   clockOffset = 51_000;
@@ -217,4 +222,43 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
   assert.equal(uncovered.sources.valueChangeLog.windowCovered, false);
   assert.equal(uncovered.scope.nextCandidateOffset, 60);
   assert.equal(uncovered.matched, 0);
+
+  const history = async (id, series, page = 1) => {
+    const result = await client.callTool({ name: "get_market_history", arguments: { id, series, page, limit: 1 } });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+  const first = await history("1", "rolimons_sales");
+  const next = await history("1", "rolimons_sales", 2);
+  const [week, month] = first.summary.windows;
+  assert.equal(first.records[0].id, "3");
+  assert.equal(next.records[0].id, "2");
+  assert.deepEqual(first.summary.windows.map(({ greenSales }) => greenSales.percent), [50, 50]);
+  assert.deepEqual(next.summary.windows.map(({ greenSales }) => greenSales.percent), [50, 50]);
+  assert.equal(week.greenSales.windowCovered, true);
+  assert.equal(week.greenSales.comparableSales, 2);
+  assert.equal(week.valueChange.difference, 1000);
+  assert.equal(week.valueChange.source, "https://www.rolimons.com/valuechanges");
+  assert.equal(month.valueChange.difference, 30000);
+  assert.equal(month.valueChange.percent, 25);
+  assert.equal(month.valueChange.source, "https://www.rolimons.com/item-value-changes/1");
+  assert.equal(week.rapChange.difference, -25000);
+  assert.equal(month.rapChange.percent, -100 / 6);
+  assert.equal(week.salesFrequency.copiesPerDay, 8 / 7);
+  assert.equal(month.salesFrequency.copiesPerDay, 10 / 30);
+
+  const missingBaseline = await history("5", "rolimons_value_changes");
+  assert.equal(missingBaseline.summary.windows[1].valueChange.difference, null);
+  assert.equal(missingBaseline.summary.windows[1].valueChange.reason, "no_cutoff_value");
+
+  const partial = await history("4", "roblox_resale");
+  for (const { greenSales, valueChange, rapChange } of partial.summary.windows) {
+    assert.equal(valueChange.status, "not_applicable");
+    assert.equal(rapChange.difference, null);
+    assert.equal(greenSales.windowCovered, false);
+    assert.equal(greenSales.trackedSales, 3);
+    assert.equal(greenSales.comparableSales, 2);
+    assert.equal(greenSales.greenCount, 1);
+    assert.equal(greenSales.percent, 50);
+  }
 });

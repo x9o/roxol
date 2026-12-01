@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { copyHistory, findItems, getItemStats, history, tradeObservations, tradeProofs } from "./data.mjs";
+import { copyHistory, findItems, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
 import { createFaceAliases, loadProofs, proofAttachment, proofOrigin } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
@@ -12,6 +12,7 @@ import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { tradeContext, tradeContextInput } from "./trade-context.mjs";
 import { searchLimiteds, searchLimitedsInput } from "./search-limiteds.mjs";
 import { searchTradeAds, searchTradeAdsInput } from "./trade-ads.mjs";
+import { getMarketHistory } from "./market-history.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/).describe("Roblox ID as a decimal string");
 const collectibleInstanceId = z.string().trim().refine((value) => targets.copyIdOf(value) && !targets.idOf(value),
@@ -52,9 +53,9 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId) {
     searchTradeAdsInput, searchTradeAds);
   register("get_trade_context", `Gather market statistics, sales and proofed trades from the ${proofOrigin.name} for an entire Roblox Limiteds trade, with optional tracked ownership for identified copies. Each distinct item includes robloxResellerDepth with active listings, counts and lowest-ask comparisons against RAP and assigned Rolimon's Value, plus retrieval time and coverage. Give and receive are from your perspective. Provide both baskets for nominal received-minus-given RAP and Value. comparableOverpay summarizes recent reviewed or indexed proofs for exact baskets or the same standalone item and trade shape. It reprices proofs and the offer using current Rolimon's Value or RAP, with incoming Robux after the trade fee. Check sampleSize and samples for coverage. A trade ID alone requires a signed-in Roblox session. Proof screenshot links are in proofs[postId].discord.attachmentLinks. ` + proofLinkInstructions,
     tradeContextInput, (args) => tradeContext(args, proofs, readLiveProofs, proofOptions), { includeText: false });
-  register("get_market_history", "Get one paginated series of Rolimon's tracked sales, assigned Value changes, or Roblox daily resale prices and volumes. Newest observations first. When Value history is rate_limited, retry at or after retryAt.",
+  register("get_market_history", "Get one paginated series of Rolimon's tracked sales, assigned Value changes, or Roblox daily resale prices and volumes. Newest observations first. Every response includes page-independent 7- and 30-day Rolimon's Value and RAP changes, average Roblox copies sold per completed UTC day, and the percentage of comparable Rolimon's sales priced strictly above pre-sale RAP. Check greenSales.windowCovered and comparableSales for coverage. When Value history is rate_limited, retry at or after retryAt.",
     z.strictObject({ ...target, series: z.enum(["rolimons_sales", "rolimons_value_changes", "roblox_resale"]), page, limit }),
-    ({ id, kind, ...args }) => history({ id, kind }, args));
+    ({ id, kind, ...args }) => getMarketHistory({ id, kind }, args));
   register("get_trade_observations", "Get a page of public RoUtility ownership-transfer observations. The feed can infer exchanges and cannot confirm completion or side payments.",
     z.strictObject({ assetId: id, page }), tradeObservations);
   register("get_copy_history", "Get tracked ownership observations for one Roblox Limited copy by UAID or collectible instance UUID, newest first. Use as evidence for poisoning-risk assessment. Tracker coverage can have gaps and ownership history alone cannot establish theft or confirm a copy is safe.",

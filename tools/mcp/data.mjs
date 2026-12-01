@@ -4,6 +4,7 @@ import valuation from "../../extension/shared/trade-valuations.js";
 import vendor from "../../extension/vendor/nevos/rolimons_item_details.js";
 import { proofOrigin } from "./proofs.mjs";
 import { resellerDepth } from "./reseller-depth.mjs";
+import { iso } from "./market-metrics.mjs";
 
 const { request, cached, remember, itemTTL, utilityFeed, readUtility } = market;
 const { keyOf, idOf, copyIdOf, rolimonsSalesUrl } = targets;
@@ -166,6 +167,28 @@ function parseChangeLog(html) {
 
 export function readValueChangeLog() {
   return readChanges(changeLogCache, valueChangeLog, parseChangeLog, 1, 60_000);
+}
+
+export function valueHistory(item, log, cutoff) {
+  if (!item.value) return { status: "not_applicable", latestChangeAt: null };
+  if (log) {
+    const changes = log.changesByItem.get(keyOf(item)) ?? [];
+    const latest = changes.at(-1);
+    const priorIndex = changes.findLastIndex(({ time }) => time <= cutoff);
+    // A discontinuity before the cutoff does not affect the window once its starting assignment is known.
+    const continuous = changes.slice(priorIndex + 1).every(({ time, before }, index) => {
+      const previous = changes[priorIndex + index];
+      return !previous || (time > previous.time && before === previous.after);
+    });
+    if (continuous && (!latest || latest.after === item.value)) {
+      return { status: log.status, source: log.source, checkedAt: log.checkedAt,
+        changes, windowCovered: true, latestChangeAt: latest ? iso(latest.time) : null };
+    }
+  }
+  return readValueChanges(item).then(({ changes, ...metadata }) => ({
+    ...metadata, changes,
+    latestChangeAt: changes?.length ? iso(changes.at(-1).time) : null,
+  }));
 }
 
 export function pageOf(rows, page, limit) {

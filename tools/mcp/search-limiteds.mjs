@@ -1,9 +1,9 @@
 import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
-import { readValueChangeLog, readValueChanges, rolimonsFeed } from "./data.mjs";
+import { readValueChangeLog, rolimonsFeed, valueHistory } from "./data.mjs";
+import { changeReason, coveredValueLog, day, iso, measuredChange, percent, saleVolume, trackedCoversAll } from "./market-metrics.mjs";
 
-const day = 86_400_000;
 const historyBatchSize = 60;
 const amount = z.number().int().nonnegative();
 const days = z.union([z.literal(7), z.literal(30)]);
@@ -40,8 +40,6 @@ export const searchLimitedsInput = z.strictObject({
   !args.candidateOffset || Boolean(args.change) || (args.sort ?? defaultSort(args)) === "sales" ||
   args.sales?.minSold !== undefined, "A candidate offset only applies to searches that evaluate history across candidates.");
 
-const iso = (time) => new Date(time).toISOString();
-const percent = (difference, base) => base > 0 ? 100 * difference / base : null;
 const compareItems = (a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id);
 const inRange = (value, { min = 0, max = Infinity }) => value !== null && value >= min && value <= max;
 
@@ -65,24 +63,6 @@ function listing(detail) {
   return { status, price, source: market.catalogUrl, checkedAt: detail ? iso(detail.checkedAt) : null };
 }
 
-function saleVolume(data, now, days) {
-  const end = Math.floor(now / day) * day;
-  const start = end - days * day;
-  // The legacy endpoint can return a frozen pre-migration history for collectible assets.
-  const latestPoint = Math.max(data.volumeDays?.[0]?.[0] ?? 0, data.daily?.[0]?.time_ms ?? 0);
-  const stale = data.source?.startsWith("https://economy.roblox.com/") && latestPoint < end - 30 * day;
-  const incomplete = data.daily?.some(({ time_ms: time, volume }) => time >= start && time < end && volume === null);
-  const volumes = stale || incomplete ? null : data.volumeDays?.filter(([time]) => time >= start && time < end);
-  const latestSaleDay = volumes?.find(([, count]) => count > 0)?.[0];
-  return {
-    status: volumes ? "ok" : stale ? "stale" : "unavailable",
-    source: data.source ?? null, checkedAt: data.checkedAt ? iso(data.checkedAt) : null,
-    from: iso(start), throughExclusive: iso(end),
-    copiesSold: volumes ? volumes.reduce((sum, [, count]) => sum + count, 0) : null,
-    latestSaleDay: latestSaleDay ? iso(latestSaleDay) : null,
-  };
-}
-
 function salesEvidence(item, tracked, from, now) {
   const sales = tracked.sales?.filter(({ time }) => time <= now) ?? [];
   const windowSales = sales.filter(({ time }) => time >= from);
@@ -104,78 +84,9 @@ function salesEvidence(item, tracked, from, now) {
   };
 }
 
-function measuredChange({ basis, days }, item, data, cutoff, now) {
-  const source = basis === "value" ? data.source : targets.rolimonsSalesUrl(item);
-  const end = item[basis];
-  let start = null;
-  let startEvidenceAt = null;
-  if (basis === "value") {
-    const changes = data.changes ?? [];
-    const latest = changes.at(-1);
-    if (latest && latest.time <= now && latest.after === end) {
-      const prior = changes.findLast(({ time }) => time <= cutoff);
-      const next = prior ?? changes[0];
-      const value = prior ? next.after : next.before;
-      start = targets.amount(value) || null;
-      startEvidenceAt = start === null ? null : iso(next.time);
-    } else if (!latest && data.windowCovered) {
-      start = end;
-    }
-  } else {
-    const sales = data.sales?.filter(({ time }) => time <= now) ?? [];
-    const prior = sales.find(({ time }) => time <= cutoff);
-    const next = sales.findLast(({ time }) => time > cutoff);
-    // Pre-sale RAP on the first post-cutoff sale fills gaps where that earlier sale has no post-sale figure.
-    if (prior || (next && trackedCoversAll(data))) {
-      start = prior?.after ?? next?.before ?? null;
-      startEvidenceAt = start === null ? null : iso(prior?.after != null ? prior.time : next.time);
-    }
-  }
-  const difference = start > 0 && end > 0 ? end - start : null;
-  return {
-    basis, days, from: iso(cutoff), start, startEvidenceAt,
-    end, endObservedAt: iso(item.checkedAt), difference,
-    percent: difference === null ? null : percent(difference, start), source,
-  };
-}
-
-function trackedCoversAll({ count, sales }) {
-  return count !== null && count === sales?.length;
-}
-
-function valueHistory(item, log, cutoff) {
-  if (!item.value) return { status: "not_applicable", latestChangeAt: null };
-  if (log) {
-    const changes = log.changesByItem.get(targets.keyOf(item)) ?? [];
-    const latest = changes.at(-1);
-    const priorIndex = changes.findLastIndex(({ time }) => time <= cutoff);
-    // A discontinuity before the cutoff does not affect the window once its starting assignment is known.
-    const continuous = changes.slice(priorIndex + 1).every(({ time, before }, index) => {
-      const previous = changes[priorIndex + index];
-      return !previous || (time > previous.time && before === previous.after);
-    });
-    if (continuous && (!latest || latest.after === item.value)) {
-      return { status: log.status, source: log.source, checkedAt: log.checkedAt,
-        changes, windowCovered: true, latestChangeAt: latest ? iso(latest.time) : null };
-    }
-  }
-  return readValueChanges(item).then(({ changes, ...metadata }) => ({
-    ...metadata, changes,
-    latestChangeAt: changes?.length ? iso(changes.at(-1).time) : null,
-  }));
-}
-
 function changeGap(item, data, delta, now) {
-  let reason = data.reason ?? data.status;
-  if (data.status === "ok") {
-    const latest = data.changes?.at(-1);
-    if (delta.basis === "value" && !latest) reason = "empty_history";
-    else if (latest?.time > now) reason = "future_history";
-    else if (latest && latest.after !== item.value) reason = "snapshot_mismatch";
-    else reason = "no_cutoff_value";
-  }
   return {
-    id: item.id, kind: item.kind, name: item.name, reason, source: delta.source,
+    id: item.id, kind: item.kind, name: item.name, reason: changeReason(item, data, delta, now), source: delta.source,
     ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}),
     ...(data.retryAt ? { retryAt: data.retryAt } : {}),
   };
@@ -194,7 +105,7 @@ export async function searchLimiteds({
   const salesDays = sales?.days ?? 30;
   const from = now - salesDays * day;
   const cutoff = now - (change?.days ?? 0) * day;
-  const coveredLog = changeLog?.oldest <= cutoff && changeLog?.newest <= now ? changeLog : null;
+  const coveredLog = coveredValueLog(changeLog, cutoff, now);
   const rankByVolume = sort === "sales" || sales?.minSold !== undefined;
   const usesAsk = price?.basis === "lowest_ask" || minDiscountPercent !== undefined || ["lowest_ask", "discount"].includes(sort);
   const usesDiscount = minDiscountPercent !== undefined || sort === "discount";
