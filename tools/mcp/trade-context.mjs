@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { copyHistory, findItems, history, itemStatsBatch, tradeProofs } from "./data.mjs";
 import { proofOrigin } from "./proofs.mjs";
+import { comparableOverpay } from "./comparable-overpay.mjs";
+import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 
 const { idOf, copyIdOf, keyOf } = targets;
@@ -152,8 +154,12 @@ function marketSample({ records, total, hasMore, ...metadata }, ref) {
   return { source: ref(metadata), ...(records ? { records, ...(hasMore ? { hasMore } : {}) } : {}) };
 }
 
-function addProofs(result, proofs, ref) {
+function addProofs(result, proofs, proofRecords, ref) {
   for (const row of result.records ?? []) {
+    const previous = proofRecords.get(row.postId);
+    if (!previous || (!(previous.reviewed || previous.baskets) && (row.reviewed || row.baskets))) {
+      proofRecords.set(row.postId, row);
+    }
     const post = proofs[row.postId] ??= { discordUrl: row.discordUrl };
     if (row.attachments && !post.discord) {
       const { postedAt, content, attachments, attachmentLinks } = row;
@@ -226,6 +232,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
   }
 
   const proofs = {};
+  const proofRecords = new Map();
   const marketStats = itemStatsBatch([...targetsByKey.values()]);
   const items = Object.fromEntries(await Promise.all([...targetsByKey].map(async ([key, item], index) => {
     const page = 1;
@@ -242,7 +249,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
       sales: marketSample(sales, ref),
       robloxResale: marketSample(resale, ref),
       valueChanges: marketSample(changes, ref),
-      ...(evidence ? { proofs: addProofs(evidence, proofs, ref) } : {}),
+      ...(evidence ? { proofs: addProofs(evidence, proofs, proofRecords, ref) } : {}),
     }];
   })));
 
@@ -253,10 +260,14 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
   const received = receive ? sideTotals(entries.slice(givenCount), items, receive.robux, Math.round(receive.robux * 0.7)) : null;
   const difference = (field) => haveOffers && given[field] != null && received[field] != null
     ? received[field] - given[field] : null;
+  const comparables = proofLimit && haveOffers ? comparableOverpay({
+    given, received, proofRecords, tradeId, feed: resolved.length ? await market.readItemFeed() : null,
+  }) : null;
   return {
     ...(tradeId ? { tradeId, tradeLookup: ref({ source: `https://trades.roblox.com/v2/trades/${tradeId}`,
       status: "unavailable", reason: "requires_authorized_roblox_session" }) } : {}),
     give: given, receive: received, nominalWL: { rap: difference("totalRap"), value: difference("totalValue") },
+    ...(comparables ? { comparableOverpay: comparables } : {}),
     items, ...(proofLimit ? { proofOrigin, proofs } : {}), ...(ownershipLimit ? { ownership } : {}), sources,
   };
 }

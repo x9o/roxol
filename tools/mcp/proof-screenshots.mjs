@@ -58,8 +58,8 @@ const instructions = [
 ].join(" ");
 
 function screenshot(record) {
-  const { baskets, payments, itemTotals, attachment, evidenceSha256 } = record;
-  return { status: "indexed", attachment, evidenceSha256, baskets, itemTotals, priceBasis: "screenshot",
+  const { baskets, payments, itemTotals, attachment, evidenceSha256, postedAt } = record;
+  return { status: "indexed", attachment, evidenceSha256, postedAt, baskets, itemTotals, priceBasis: "screenshot",
     afterFees: proofRobux(baskets, payments, itemTotals) };
 }
 

@@ -139,8 +139,8 @@ const RoxolItemOverpay = (() => {
     return opposite.length === 1 && opposite[0].quantity === 1 ? "swap" : "downgrade";
   }
 
-  function currentPrice(feed, assetId) {
-    const item = feed?.get(`asset:${assetId}`);
+  function currentPrice(feed, id, kind = "asset") {
+    const item = feed?.get(`${kind}:${id}`);
     if (item?.value > 0) return { value: item.value, method: "assigned-value" };
     if (item?.rap > 0) return { value: item.rap, method: "rap" };
     return null;
@@ -223,7 +223,7 @@ const RoxolItemOverpay = (() => {
     };
   }
 
-  return { assetCopies, percentile, itemOverpay, itemPreview, currentPrice, currentSample, isolatedSide,
+  return { assetCopies, percentile, distribution, itemOverpay, itemPreview, currentPrice, currentSample, isolatedSide,
     unusualComposition, tradeGroup, severelyImbalanced, recentDays };
 })();
 

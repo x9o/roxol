@@ -10,7 +10,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Include the shared reseller-depth snapshot per item with up to 20 cheapest asks, total listings, counts below assigned Value and RAP, lowest-ask percentages against both benchmarks, retrieval time, and coverage.
 - [x] Retrieve independent market and proof data concurrently.
 - [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
-- [ ] Return comparable overpay (OP) statistics.
+- [x] Return comparable overpay (OP) statistics from recent reviewed and indexed proofs on a common current pricing basis.
 - [ ] Include relevant community discussions.
 - [ ] Include UAID risk flags based on ownership patterns and credible reports.
 

@@ -260,7 +260,8 @@ export async function loadProofs(file) {
     const { id, link, date, offset, baskets, robux, robuxBasis, hashes } = parsed.data;
     const basis = /^(offered|gross|before_fee)$/.test(robuxBasis ?? "") ? "offered"
       : /^(net|after_fee|after_30_percent_fee)$/.test(robuxBasis ?? "") ? "after_fee" : "unknown";
-    return [{ postId: id, source: link, completedAtReported: date, offsetMinutes: offset ?? null,
+    const tradeId = targets.idOf(entry.tradeId);
+    return [{ postId: id, source: link, ...(tradeId ? { tradeId } : {}), completedAtReported: date, offsetMinutes: offset ?? null,
       baskets, robux, robuxBasis: robuxBasis ?? null, evidenceSha256: hashes,
       afterFees: proofRobux(baskets, robux.map((amount) => ({ amount, basis }))) }];
   });

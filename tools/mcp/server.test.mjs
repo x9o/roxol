@@ -10,6 +10,7 @@ import { createFaceAliases, createNevosProofClient, loadProofs, proofRobux } fro
 import { createDiscordProofClient } from "./discord-proofs.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { createRoxolServer } from "./server.mjs";
+import { comparableOverpay } from "./comparable-overpay.mjs";
 
 test("MCP discovers tools and returns source data, cache hits, and proof coverage", async (t) => {
   const assetId = "439945661";
@@ -48,14 +49,16 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const file = path.join(await mkdtemp(path.join(tmpdir(), "roxol-mcp-")), "pilot.json");
   t.after(() => rm(file).then(() => rmdir(path.dirname(file))));
   const entry = {
-    id: postId, link, date: "2026-11-21", participants: ["Sender", "Receiver"],
+    id: postId, link, date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+    participants: ["Sender", "Receiver"],
     baskets: [[{ kind: "asset", id: assetId, quantity: 2 }], [{ kind: "asset", id: "9", quantity: 1 }]],
     robux: [0, null], hashes: ["f".repeat(64)],
   };
   await writeFile(file, JSON.stringify({ pricedTrades: [{ ...entry, link: "https://example.com/private" }] }));
   await assert.rejects(loadProofs(file), /Invalid reviewed public proof/);
   await writeFile(file, JSON.stringify({ pricedTrades: [
-    { ...entry, date: "2026-11-20", robux: [10, null] }, entry, { id: "skip", status: "conflict" },
+    { ...entry, date: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), robux: [10, null] },
+    entry, { id: "skip", status: "conflict" },
   ] }));
   const proofs = await loadProofs(file);
   assert.equal(proofs.records.length, 2);
@@ -558,6 +561,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(byCopy.nominalWL.rap, null);
   assert.equal(byCopy.ownership, undefined);
   assert.equal(byCopy.proofs, undefined);
+  assert.equal(byCopy.comparableOverpay, undefined);
 
   const mismatch = await call("get_trade_context", {
     give: { items: [{ id: "9", uaid }] }, receive: { items: [{ id: "777" }] }, proofLimit: 0, ownershipLimit: 1,
@@ -612,10 +616,59 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   });
   assert.deepEqual(Object.keys(reviewedContext.proofs), [postId]);
   assert.deepEqual(reviewedContext.proofs[postId].reviewed.robux, [0, null]);
+  assert.equal(reviewedContext.comparableOverpay.proposedOverpay, -2000);
+  assert.equal(reviewedContext.comparableOverpay.comparableCount, 1);
+  assert.equal(reviewedContext.comparableOverpay.sampleSize, 0);
+  assert.equal(reviewedContext.comparableOverpay.median, null);
+  assert.equal(reviewedContext.comparableOverpay.samples[0].reason, "unknown_robux_or_fee");
   assert.equal(reviewedContext.items["asset:9"].proofs.postIds[0], postId);
   assert.equal(reviewedContext.sources[reviewedContext.items["asset:9"].proofs.discord].httpStatus, 429);
   assert.equal((await client.callTool({ name: "get_item_stats", arguments: { id: "https://example.com" } })).isError, true);
   assert.equal((await originalFetch(endpoint, { method: "POST", headers: { Origin: "https://example.com" } })).status, 403);
+});
+
+test("trade context OP benchmarks orient proofs, reprice both baskets, and count each screenshot once", () => {
+  const now = Date.parse("2026-12-02T00:00:00Z");
+  const at = "2026-11-25T00:00:00Z";
+  const item = (id, quantity = 1, kind = "asset") => ({ kind, id, quantity });
+  const [focal, filler, other] = [item("1"), item("2"), item("3", 1, "bundle")];
+  const offered = [focal];
+  const requested = [item("2", 2)];
+  const proof = (baskets, robux, hash, extra) => ({
+    baskets, completedAtReported: at, evidenceSha256: [hash],
+    afterFees: proofRobux(baskets, robux.map((amount) => ({ amount, basis: "offered" }))),
+    ...extra,
+  });
+  const exact = proof([[filler, filler], [focal]], [100, 20], "exact");
+  const focalMatch = proof([[focal], [other, filler]], [0, 0], "focal");
+  const indexed = { ...focalMatch, status: "indexed", evidenceSha256: "focal", postedAt: at, attachment: "image" };
+  const proofRecords = new Map([
+    ["exact", { reviewed: exact }],
+    ["focal", { screenshots: [indexed] }],
+    ["repost", { screenshots: [indexed] }],
+    ["wrong-shape", { reviewed: proof([[focal], [filler]], [0, 0], "swap") }],
+    ["old", { reviewed: proof([offered, requested], [0, 0], "old", { completedAtReported: "2026-10-01" }) }],
+    ["self", { reviewed: proof([offered, requested], [0, 0], "self", { tradeId: "42" }) }],
+    ["caption-only", { postedAt: at, content: "3000 OP" }],
+  ]);
+  const side = (basket, robux) => ({ robux, items: basket.map(({ kind, id, quantity }) =>
+    ({ item: `${kind}:${id}`, quantity })) });
+  const feed = new Map([
+    ["asset:1", { value: 1000, rap: 999, checkedAt: now }],
+    ["asset:2", { value: null, rap: 475, checkedAt: now }],
+    ["bundle:3", { value: 625, checkedAt: now }],
+  ]);
+  const stats = comparableOverpay({ given: side(offered, 0), received: side(requested, 100),
+    proofRecords, feed, tradeId: "42", now });
+  assert.equal(stats.proposedOverpay, 20);
+  assert.equal(stats.comparableCount, 2);
+  assert.equal(stats.sampleSize, 2);
+  assert.equal(stats.median, 50);
+  assert.deepEqual(stats.range, [0, 100]);
+  assert.deepEqual(stats.quartiles, [25, 75]);
+  assert.deepEqual(stats.samples.map(({ match, overpay, dateBasis }) => [match, overpay, dateBasis]), [
+    ["exact_baskets", 0, "reported_completion"], ["same_focal_item_and_shape", 100, "discord_post"],
+  ]);
 });
 
 test("MCP retries an empty legacy face lookup with its mapped bundle name in Discord", async (t) => {
