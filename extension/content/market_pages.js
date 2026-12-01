@@ -395,11 +395,22 @@
     );
     const show = mobile.matches && !nativeTrade();
     page.trade.hidden = !show || !page.tradeEligible;
-    if (!show || page.tradeChecked) return;
+    if (!show || page.tradeChecked || page.tradeRetryAt > Date.now()) return;
 
     page.tradeChecked = true;
     void ui.request("eligibility", { profileId: page.id }).then((result) => {
       if (currentPage !== page || pathname !== location.pathname) return;
+      if (result?.status === "rate_limited") {
+        page.tradeChecked = false;
+        page.tradeRetryAt = result.retryAt;
+        setTimeout(function retryShortcut() {
+          if (currentPage !== page || pathname !== location.pathname) return;
+          const remaining = page.tradeRetryAt - Date.now();
+          if (remaining > 0) setTimeout(retryShortcut, Math.min(remaining, 2 ** 31 - 1));
+          else scheduleScan();
+        }, Math.min(Math.max(0, result.retryAt - Date.now()), 2 ** 31 - 1));
+        return;
+      }
       page.tradeEligible = result?.eligible === true;
       page.trade.hidden = !page.tradeEligible || !mobile.matches || nativeTrade();
     });

@@ -30,6 +30,8 @@
   let utilityQuote;
   let view;
   let preferences;
+  let tradeRetryTimer;
+  let tradeRetryAt;
 
   function nativeData(node) {
     let data;
@@ -106,13 +108,26 @@
       cards.every(({ card }, index) => a.offers[side].cards[index]?.card === card));
   }
 
-  function startSelection(next) {
-    const request = { id: next.id, row: next.row, previous: priorDetail };
-    selection = request;
-    if (!request.id) return;
+  function scheduleTradeRetry(retryAt) {
+    if (tradeRetryTimer && tradeRetryAt <= retryAt) return;
+    clearTimeout(tradeRetryTimer);
+    tradeRetryAt = retryAt;
+    tradeRetryTimer = setTimeout(() => {
+      tradeRetryTimer = null;
+      scan();
+    }, Math.min(Math.max(0, retryAt - Date.now()), 2 ** 31 - 1));
+  }
+
+  function refreshSelection(request) {
+    request.retryAt = null;
     loadTrade(request.id).then((data) => {
       if (selection !== request) return;
-      request.data = data;
+      if (data?.status === "rate_limited") {
+        request.retryAt = data.retryAt;
+        scheduleTradeRetry(data.retryAt);
+      } else {
+        request.data = data;
+      }
       scan();
     });
   }
@@ -125,7 +140,9 @@
     tradeRequests.delete(id);
     tradeRequests.set(id, entry);
     if (tradeRequests.size > 100) tradeRequests.delete(tradeRequests.keys().next().value);
-    void result.then((data) => { entry.expires = Date.now() + (data ? 60_000 : 10_000); });
+    void result.then((data) => {
+      entry.expires = data?.status === "rate_limited" ? data.retryAt : Date.now() + (data ? 60_000 : 10_000);
+    });
     return result;
   }
 
@@ -330,12 +347,18 @@
     }
     for (const [row, id] of active) {
       if (pendingRows >= 3) break;
-      if (rowSummaries.has(row)) continue;
-      const state = { id };
+      const state = rowSummaries.get(row) ?? { id };
+      if (rowSummaries.has(row) && !state.retryAt) continue;
+      if (state.retryAt > Date.now()) {
+        scheduleTradeRetry(state.retryAt);
+        continue;
+      }
+      state.retryAt = null;
       rowSummaries.set(row, state);
       pendingRows++;
       void loadTrade(id).then((data) => {
-        state.data = data;
+        if (data?.status === "rate_limited") state.retryAt = data.retryAt;
+        else state.data = data;
         pendingRows--;
         scan();
       });
@@ -521,7 +544,13 @@
       comparison = null;
       if (changedSelection) ui.closeDialog();
     }
-    if (changedSelection) startSelection(next);
+    if (changedSelection) {
+      selection = { id: next.id, row: next.row, previous: priorDetail };
+      if (selection.id) refreshSelection(selection);
+    } else if (selection.retryAt) {
+      if (selection.retryAt <= Date.now()) refreshSelection(selection);
+      else scheduleTradeRetry(selection.retryAt);
+    }
     view = next;
     const offers = next.isForm ? formOffers(next.offers) : detailOffers(next);
     if (!next.isForm && next.id && next.offers.length &&

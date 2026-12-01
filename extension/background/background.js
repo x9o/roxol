@@ -6,18 +6,38 @@ importScripts(
 
 const AUTHENTICATED_USER_URL = "https://users.roblox.com/v1/users/authenticated";
 const SETTINGS_PAGE = chrome.runtime.getURL("popup/popup.html");
+const COOLDOWN_KEY = "robloxAuthenticatedRetryAt";
+let privateRetryAt = 0;
+const cooldownReady = chrome.storage.session.get(COOLDOWN_KEY).then((stored) => {
+  privateRetryAt = stored[COOLDOWN_KEY] ?? 0;
+}).catch(() => {});
+let privateRequests = Promise.resolve();
 
-function fetchPrivateJson(url) {
-  return fetch(url, {
-    credentials: "include",
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
+function requestPrivateRoblox(url) {
+  const request = privateRequests.then(async () => {
+    await cooldownReady;
+    if (Date.now() < privateRetryAt) return { retryAt: privateRetryAt };
+    const response = await fetch(url, {
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status !== 429) return { response };
+    const header = response.headers.get("Retry-After")?.trim();
+    const now = Date.now();
+    const deadline = /^\d+$/.test(header ?? "") ? now + Number(header) * 1000 : Date.parse(header);
+    privateRetryAt = Number.isFinite(deadline) ? Math.max(now + 1000, deadline) : now + 60_000;
+    await chrome.storage.session.set({ [COOLDOWN_KEY]: privateRetryAt }).catch(() => {});
+    return { retryAt: privateRetryAt };
   });
+  privateRequests = request.catch(() => {});
+  return request;
 }
 
-async function readAccount() {
-  const response = await fetchPrivateJson(AUTHENTICATED_USER_URL);
+async function fetchAccount() {
+  const { response, retryAt } = await requestPrivateRoblox(AUTHENTICATED_USER_URL);
+  if (retryAt) return { status: "rate_limited", retryAt };
   if (response.status === 401) return { status: "signed-out" };
   if (!response.ok) return { status: "unavailable" };
 
@@ -27,7 +47,17 @@ async function readAccount() {
     return { status: "unavailable" };
   }
 
-  return { status: "signed-in", username: account.name };
+  return { status: "signed-in", username: account.name, id: String(account.id) };
+}
+
+let accountRequest;
+const accountByDocument = new Map();
+const tradeDetails = new Map();
+const { cached, remember } = RoxolPublicMarket;
+
+function readAccount() {
+  accountRequest ??= fetchAccount().finally(() => { accountRequest = null; });
+  return accountRequest;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -35,24 +65,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
 
-  readAccount().then(sendResponse, () => sendResponse({ status: "unavailable" }));
+  readAccount().then(({ status, username }) => sendResponse({ status, username }),
+    () => sendResponse({ status: "unavailable" }));
   return true;
 });
 
-let tradeAccountRequest;
-
-async function readTrade(id) {
-  tradeAccountRequest ??= fetchPrivateJson(AUTHENTICATED_USER_URL)
-    .then(async (response) => response.ok ? RoxolTargets.idOf((await response.json())?.id) : null)
-    .finally(() => { tradeAccountRequest = null; });
-  const [selfId, trade] = await Promise.all([
-    tradeAccountRequest,
-    fetchPrivateJson(`https://trades.roblox.com/v2/trades/${id}`),
-  ]);
-  if (!selfId || !trade.ok) return null;
-  const detail = await trade.json();
+async function fetchTrade(id, selfId) {
+  const { response, retryAt } = await requestPrivateRoblox(`https://trades.roblox.com/v2/trades/${id}`);
+  if (retryAt) return { status: "rate_limited", retryAt };
+  if (!response.ok) return null;
+  const detail = await response.json();
   if (detail?.id != null && RoxolTargets.idOf(detail.id) !== id) return null;
   return RoxolTrades.tradeOf(detail, selfId);
+}
+
+async function readTrade(id, documentId) {
+  const account = await (documentId
+    ? cached(accountByDocument, documentId) || remember(accountByDocument, documentId, readAccount(), 100,
+      (result) => result.status === "rate_limited" ? 0 : result.status === "signed-in" ? 60_000 : 10_000)
+    : readAccount());
+  if (account.status === "rate_limited") return account;
+  if (account.status !== "signed-in") return null;
+  const key = `${account.id}:${id}`;
+  return cached(tradeDetails, key) || remember(tradeDetails, key, fetchTrade(id, account.id), 200,
+    (result) => result?.status === "rate_limited" ? 0 : 60_000);
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -60,6 +96,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       RoxolTargets.routeOf(sender.url)?.page !== "trades") return;
   const id = RoxolTargets.idOf(message.id);
   if (!id) return;
-  readTrade(id).then(reply, () => reply(null));
+  readTrade(id, sender.documentId).then(reply, () => reply(null));
   return true;
 });

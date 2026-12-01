@@ -141,10 +141,10 @@
   }
 
   async function eligibility(id) {
-    const { data } = await request(`https://trades.roblox.com/v2/users/${id}/can-trade-with`, {
-      credentials: "include",
-      cache: "no-store",
-    });
+    const { response, retryAt } = await requestPrivateRoblox(`https://trades.roblox.com/v2/users/${id}/can-trade-with`);
+    if (retryAt) return { status: "rate_limited", retryAt };
+    if (!response.ok) return { eligible: false };
+    const data = await response.json();
     const viewer = idOf(data?.userId);
     return { eligible: data?.canTrade === true && idOf(data?.targetUserId) === id && !!viewer && viewer !== id };
   }
