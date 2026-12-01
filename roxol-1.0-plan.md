@@ -49,10 +49,11 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 ## 2. Add new MCP capabilities
 
-- [x] Search the five authorized RoUtility and Rolimon's Discord channels in local MCP by item name, acronym, and alias. Return timestamped, deduplicated excerpts grouped by item with message links and per-channel coverage.
+- [x] Search Discord by item name, acronym, and alias. Return timestamped, deduplicated excerpts grouped by item with message links and per-channel coverage.
+  - [x] Add Rolimon's `value-contributions` and enable only it and `value-discussion`. Keep the other channel definitions disabled.
 - [x] Enable searches on the configured ChatGPT tunnel endpoint.
 - [x] Pace community searches by Discord server, respect cooldowns, and reuse recent or in-flight searches.
-- [x] Verify live results with a current Discord credential that can read the five channels.
+- [x] Verify live searches in Rolimon's `value-discussion` and `value-contributions`.
 - [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and result-limit filters.
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.

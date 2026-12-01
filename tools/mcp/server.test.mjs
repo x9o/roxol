@@ -34,13 +34,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const postId = "1450000000000000000";
   const link = `https://discord.com/channels/415246288779608064/535250426061258753/${postId}`;
   const channelId = "535250426061258753";
-  const discussionChannels = [
-    ["1417497445264265348", "1515460098296778964"],
-    ["1417497445264265348", "1517419062504980540"],
-    ["415246288779608064", "495823320596480020"],
-    ["415246288779608064", "442709792839172099"],
-    ["415246288779608064", "430203025659789343"],
-  ];
+  const valueContributionsChannel = ["415246288779608064", "635582796219547698"];
+  const valueDiscussionChannel = ["415246288779608064", "495823320596480020"];
+  const discussionChannels = [valueDiscussionChannel, valueContributionsChannel];
   const discussionId = "1460000000000000000";
   const aliasDiscussionId = "1460000000000000001";
   const oldDiscussionId = "1460000000000000002";
@@ -129,14 +125,14 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         assert.equal(init.headers.Authorization, proofToken);
         assert.equal(init.redirect, "error");
         assert.equal(offset, 0);
-        if (discussionSource === discussionChannels[1]) return new Response(null, { status: 403 });
-        if (discussionSource === discussionChannels[0] && term === "CF") {
+        if (discussionSource === valueContributionsChannel && term === "BIA") return new Response(null, { status: 403 });
+        if (term === "CF") {
           return Response.json({ total_results: 1, messages: [[{
             id: fedoraDiscussionId, channel_id, hit: true, content: "CF has demand.",
             timestamp: new Date((now - 3600) * 1000).toISOString(),
           }]] });
         }
-        if (discussionSource === discussionChannels[0] && term === "Black Iron") {
+        if (discussionSource === valueDiscussionChannel && term === "Black Iron") {
           const messages = [
             [{ id: aliasDiscussionId, channel_id, hit: true, content: "Black Iron has demand.",
               timestamp: new Date((now - 43_200) * 1000).toISOString() }],
@@ -145,7 +141,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
           ];
           return Response.json({ total_results: messages.length, messages });
         }
-        const messages = discussionSource === discussionChannels[0] && ["BIA", biaName, "Black Antlers", "SKOTN"].includes(term)
+        const messages = discussionSource === valueDiscussionChannel && ["BIA", biaName, "Black Antlers", "SKOTN"].includes(term)
           ? [
             [{ id: discussionId, channel_id, hit: true, content: "BIA and SKOTN came up in the Black Antlers price discussion.",
               timestamp: new Date((now - 3600) * 1000).toISOString() }],
@@ -470,12 +466,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.ok(discussion.sources[0].searches.some(({ term }) => term === "Black Antlers"));
   assert.deepEqual(discussion.items.map(({ postIds }) => postIds), [[discussionId], [discussionId]]);
   assert.deepEqual(Object.keys(discussion.posts), [discussionId]);
-  assert.equal(discussion.posts[discussionId].discordUrl, `https://discord.com/channels/${discussionChannels[0].join("/")}/${discussionId}`);
+  assert.equal(discussion.posts[discussionId].discordUrl, `https://discord.com/channels/${valueDiscussionChannel.join("/")}/${discussionId}`);
   assert.ok(Number.isFinite(Date.parse(discussion.posts[discussionId].postedAt)));
   assert.equal(discussion.sources[1].httpStatus, 403);
-  assert.equal(discussion.sources.filter(({ status }) => status === "ok").length, 4);
+  assert.deepEqual(discussion.sources.map(({ channel }) => channel), ["value-discussion", "value-contributions"]);
+  const valueContributionsUrl = `https://discord.com/channels/${valueContributionsChannel.join("/")}`;
 
-  const itemDiscussionQuery = { query: "BIA", aliases: ["Black Iron"], days: 1, community: "RoUtility", channel: "lounge" };
+  const itemDiscussionQuery = { query: "BIA", aliases: ["Black Iron"], days: 1, community: "Rolimon's", channel: "value-discussion" };
   const beforeItemDiscussion = urls.length;
   const recentDiscussion = await call(itemDiscussionTool, itemDiscussionQuery);
   assert.equal(recentDiscussion.item.id, biaId);
@@ -483,37 +480,42 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(recentDiscussion.scope.days, 1);
   assert.equal(recentDiscussion.scope.limit, 8);
   assert.deepEqual(recentDiscussion.items[0].postIds, [discussionId, aliasDiscussionId]);
-  assert.deepEqual(recentDiscussion.sources.map(({ channel }) => channel), ["lounge"]);
+  assert.deepEqual(recentDiscussion.sources.map(({ channel }) => channel), ["value-discussion"]);
   assert.equal(recentDiscussion.posts[discussionId].discordUrl, discussion.posts[discussionId].discordUrl);
   assert.equal(recentDiscussion.partial, false);
   const itemDiscussionRequests = urls.slice(beforeItemDiscussion).filter((url) => url.includes("discord.com/api/")).map((url) => new URL(url));
   assert.deepEqual(itemDiscussionRequests.map((url) => url.searchParams.get("content")), ["BIA", biaName, "Black Iron"]);
-  assert.ok(itemDiscussionRequests.every((url) => url.searchParams.get("channel_id") === discussionChannels[0][1]));
+  assert.ok(itemDiscussionRequests.every((url) => url.searchParams.get("channel_id") === valueDiscussionChannel[1]));
   const widenedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, days: 30 });
   assert.deepEqual(widenedDiscussion.items[0].postIds, [discussionId, aliasDiscussionId, oldDiscussionId]);
   const limitedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, limit: 1 });
   assert.deepEqual(limitedDiscussion.items[0].postIds, [discussionId]);
   assert.equal(limitedDiscussion.items[0].hasMore, true);
-  const noMatchDiscussion = await call(itemDiscussionTool, { query: "BIA", community: "Rolimon's" });
+  const noMatchDiscussion = await call(itemDiscussionTool, { query: "Other Limited", community: "Rolimon's" });
   assert.equal(noMatchDiscussion.status, "ok");
   assert.deepEqual(noMatchDiscussion.items[0].postIds, []);
-  const failedDiscussion = await call(itemDiscussionTool, { query: "BIA", channel: "discussion" });
+  const failedDiscussion = await call(itemDiscussionTool, { query: "BIA", channel: "value-contributions" });
   assert.equal(failedDiscussion.status, "unavailable");
   assert.equal(failedDiscussion.sources[0].httpStatus, 403);
-  const nicknameDiscussion = await call(itemDiscussionTool, { query: "Black Iron", community: "RoUtility", channel: "lounge" });
+  const nicknameDiscussion = await call(itemDiscussionTool, { query: "Black Iron", channel: "value-discussion" });
   assert.equal(nicknameDiscussion.item, null);
   assert.deepEqual(nicknameDiscussion.items[0].postIds, [aliasDiscussionId, oldDiscussionId]);
-  const fedoraScope = { community: "RoUtility", channel: "lounge" };
+  const fedoraScope = { community: "Rolimon's", channel: "value-discussion" };
   const fedoraById = await call(itemDiscussionTool, { ...fedoraScope, query: fedoraId });
   const fedoraByNickname = await call(itemDiscussionTool, { ...fedoraScope, query: "Classic Fedora" });
   assert.equal(fedoraById.item.id, fedoraId);
   assert.deepEqual(fedoraByNickname.item, fedoraById.item);
   assert.deepEqual(fedoraByNickname.sources[0].searches.map(({ term }) => term), ["CF", fedoraName, "Classic Fedora"]);
   assert.deepEqual(fedoraByNickname.items[0].postIds, [fedoraDiscussionId]);
+  const valueContributions = await call(itemDiscussionTool, {
+    query: "CF", community: "Rolimon's", channel: "value-contributions",
+  });
+  assert.deepEqual(valueContributions.sources.map(({ source }) => source), [valueContributionsUrl]);
+  assert.equal(valueContributions.posts[fedoraDiscussionId]?.discordUrl, `${valueContributionsUrl}/${fedoraDiscussionId}`);
   assert.equal((await call(itemDiscussionTool, { query: "1234567890" })).status, "not_found");
-  assert.equal((await client.callTool({
-    name: itemDiscussionTool, arguments: { query: "BIA", community: "RoUtility", channel: "value-discussion" },
-  })).isError, true);
+  for (const filter of [{ community: "RoUtility" }, { channel: "discussion" }, { channel: "trading-lounge" }, { channel: "lounge" }]) {
+    assert.equal((await client.callTool({ name: itemDiscussionTool, arguments: { query: "BIA", ...filter } })).isError, true);
+  }
   const forwardedClient = new Client({ name: "roxol-forwarded-test", version: "1.0.0" });
   await forwardedClient.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: {
     headers: { "x-forwarded-for": "192.0.2.1" },
@@ -980,22 +982,19 @@ test("trade context OP benchmarks orient proofs, reprice both baskets, and count
 });
 
 test("community discussions pace requests by guild, retry short limits, and reuse searches", async () => {
-  const activeRoutes = new Set();
-  const requestTimes = new Map();
-  const limitedRoute = "/api/v9/guilds/1417497445264265348/messages/search";
+  let activeRequest = false;
+  const requestTimes = [];
   const result = { messages: [], total_results: 0 };
   const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
     requestIntervalMs: 5,
     async request(url) {
-      const route = new URL(url).pathname;
-      assert.equal(activeRoutes.has(route), false);
-      activeRoutes.add(route);
-      const times = requestTimes.get(route) ?? [];
-      times.push(performance.now());
-      requestTimes.set(route, times);
+      assert.equal(new URL(url).pathname, "/api/v9/guilds/415246288779608064/messages/search");
+      assert.equal(activeRequest, false);
+      activeRequest = true;
+      requestTimes.push(performance.now());
       await delay(1);
-      activeRoutes.delete(route);
-      if (route === limitedRoute && times.length === 1) {
+      activeRequest = false;
+      if (requestTimes.length === 1) {
         return new Response(null, { status: 429, headers: { "Retry-After": "0.025" } });
       }
       return Response.json(result);
@@ -1003,12 +1002,12 @@ test("community discussions pace requests by guild, retry short limits, and reus
   });
   const query = { items: [{ name: "BIA" }], limit: 1 };
   const responses = await Promise.all([client(query), client({ ...query, limit: 2 })]);
-  assert.ok(responses.every(({ sources }) => sources.length === 5 && sources.every(({ status }) => status === "ok")));
-  assert.deepEqual([...requestTimes.values()].map(({ length }) => length), [3, 3]);
-  const [first, retry] = requestTimes.get(limitedRoute);
+  assert.ok(responses.every(({ sources }) => sources.length === 2 && sources.every(({ status }) => status === "ok")));
+  assert.equal(requestTimes.length, 3);
+  const [first, retry] = requestTimes;
   assert.ok(retry - first >= 25);
   await client(query);
-  assert.deepEqual([...requestTimes.values()].map(({ length }) => length), [3, 3]);
+  assert.equal(requestTimes.length, 3);
 });
 
 test("community discussions honor a long cooldown across channels in the same guild", async () => {
@@ -1017,17 +1016,15 @@ test("community discussions honor a long cooldown across channels in the same gu
     requestIntervalMs: 0,
     async request(url) {
       requests.push(url);
-      return url.includes("/1417497445264265348/") ?
-        new Response(null, { status: 429, headers: { "Retry-After": "120" } }) :
-        Response.json({ messages: [], total_results: 0 });
+      return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
     },
   });
   for (const name of ["BIA", "SKOTN"]) {
     const { sources, partial } = await client({ items: [{ name }], limit: 1 });
     assert.equal(partial, true);
-    assert.deepEqual(sources.map(({ httpStatus }) => httpStatus), [429, 429, undefined, undefined, undefined]);
+    assert.deepEqual(sources.map(({ httpStatus }) => httpStatus), [429, 429]);
   }
-  assert.equal(requests.filter((url) => url.includes("/1417497445264265348/")).length, 1);
+  assert.equal(requests.length, 1);
 });
 
 test("MCP retries an empty legacy face lookup with its mapped bundle name in Discord", async (t) => {

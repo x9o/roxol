@@ -7,12 +7,15 @@ import { findItems } from "./data.mjs";
 const { createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
 const discussionNicknameAssets = new Map([["classic fedora", "1029025"]]);
 const channelSources = [
-  ["RoUtility", "lounge", "1417497445264265348/1515460098296778964"],
-  ["RoUtility", "discussion", "1417497445264265348/1517419062504980540"],
-  ["Rolimon's", "value-discussion", "415246288779608064/495823320596480020"],
-  ["Rolimon's", "trading-lounge", "415246288779608064/442709792839172099"],
-  ["Rolimon's", "lounge", "415246288779608064/430203025659789343"],
-].map(([community, channel, path]) => ({ community, channel, source: `https://discord.com/channels/${path}` }));
+  ["RoUtility", "lounge", "1417497445264265348/1515460098296778964", false],
+  ["RoUtility", "discussion", "1417497445264265348/1517419062504980540", false],
+  ["Rolimon's", "value-discussion", "415246288779608064/495823320596480020", true],
+  ["Rolimon's", "trading-lounge", "415246288779608064/442709792839172099", false],
+  ["Rolimon's", "lounge", "415246288779608064/430203025659789343", false],
+  ["Rolimon's", "value-contributions", "415246288779608064/635582796219547698", true],
+];
+const activeChannelSources = channelSources.filter(([, , , enabled]) => enabled)
+  .map(([community, channel, path]) => ({ community, channel, source: `https://discord.com/channels/${path}` }));
 
 const term = z.string().trim().min(2).max(100);
 const item = z.strictObject({
@@ -29,13 +32,13 @@ export const itemDiscussionInput = z.strictObject({
   query: z.string().trim().min(1).max(100).describe("One Roblox Limited name, acronym, ID, or community nickname."),
   aliases: item.shape.aliases.describe("Up to three additional names or nicknames for the same item."),
   days: z.number().int().min(1).max(365).default(30).describe("Keep posts from the last N days in the fetched sample."),
-  community: z.enum([...new Set(channelSources.map(({ community }) => community))]).optional()
-    .describe("Search only this Discord community. Omit to search both."),
-  channel: z.enum([...new Set(channelSources.map(({ channel }) => channel))]).optional()
-    .describe("Search only this channel name. Pair with community to distinguish the two lounge channels."),
+  community: z.enum([...new Set(activeChannelSources.map(({ community }) => community))]).optional()
+    .describe("Search only this active Discord community. Omit to search all active communities."),
+  channel: z.enum([...new Set(activeChannelSources.map(({ channel }) => channel))]).optional()
+    .describe("Search only this active Discord channel. Omit to search all active channels in scope."),
   limit: z.number().int().min(1).max(20).default(8).describe("Maximum posts to return, newest first."),
 }).refine(({ community, channel }) =>
-  channelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
+  activeChannelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
   "Choose a channel in the selected community.");
 
 export async function getItemCommunityDiscussion({ query, aliases, days, community, channel, limit }, readDiscussions) {
@@ -110,7 +113,7 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
   requestIntervalMs = 500 } = {}) {
   const token = env.ROXOL_DISCORD_TOKEN?.trim();
   const pacedRequest = paceSearchRequests(request, requestIntervalMs);
-  const searches = channelSources.map((channelInfo) => ({
+  const searches = activeChannelSources.map((channelInfo) => ({
     channelInfo,
     search: createDiscordSearch(token, pacedRequest, {
       source: channelInfo.source, maxPages: 1, includeAttachments: false, invalidResponse: "invalid_discussion_response",
