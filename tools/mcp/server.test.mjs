@@ -204,6 +204,23 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/items/v1/faceassetbundlemap") {
       return Response.json({ face_asset_bundle_map: { "44444": 12345 } });
     }
+    if (url.hostname === "api.rolimons.com" && url.pathname.startsWith("/players/v1/playerassets/")) {
+      assert.equal(init.credentials, "omit");
+      const playerId = Number(url.pathname.split("/").at(-1));
+      const profile = { success: true, playerId, playerPrivacyEnabled: false, playerTerminated: false };
+      if (playerId === 5) return Response.json({ success: false, code: 3 }, { status: 404 });
+      if (playerId === 6) return new Response(null, { status: 429 });
+      const extras = {
+        1: { playerAssets: { 25: [501, "502"], 9: [601] }, holds: ["502"] },
+        2: { playerPrivacyEnabled: true, playerAssets: { 25: [501] } },
+        3: { playerTerminated: true, playerAssets: {} },
+        4: { playerAssets: {}, holds: [] },
+        7: { playerAssets: { 25: [501, 501, [502]], 31: null } },
+        8: { playerAssets: { 25: [501, 502] }, holds: [501, null] },
+        9: { playerId: 1, playerAssets: { 25: [501] } },
+      };
+      return Response.json({ ...profile, ...extras[playerId] });
+    }
     if (url.hostname === "api.rolimons.com") return Response.json({ success: true, assets: {
       [assetId]: ["Silver King of the Night ", "SKOTN", 10000, 12000, 12000, 3, 2, -1, -1, -1],
       [biaId]: [biaName, "BIA", 10000, 12000, 12000, 3, 2, -1, -1],
@@ -322,7 +339,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 12);
+  assert.equal(tools.length, 13);
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   const itemDiscussionTool = "get_item_community_discussion";
   assert.ok(tools.some(({ name }) => name === itemDiscussionTool));
@@ -352,6 +369,51 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     else assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return result.structuredContent;
   };
+
+  const inventory = (userId, options) => call("get_player_inventory", { userId, ...options });
+  const firstInventoryPage = await inventory("1", { limit: 1 });
+  assert.equal(firstInventoryPage.status, "ok");
+  assert.equal(firstInventoryPage.holdCoverage, "reported");
+  assert.equal(firstInventoryPage.accountTradeEligibility, "unknown");
+  assert.equal(firstInventoryPage.totalAssets, 2);
+  assert.equal(firstInventoryPage.totalCopies, 3);
+  assert.equal(firstInventoryPage.hasMore, true);
+  assert.deepEqual(firstInventoryPage.assets, [{
+    assetId: "9", quantity: 1, copies: [{ uaid: "601", holdStatus: "no_reported_hold" }],
+  }]);
+  const secondInventoryPage = await inventory("1", { limit: 1, page: 2 });
+  assert.equal(secondInventoryPage.hasMore, false);
+  assert.deepEqual(secondInventoryPage.assets, [{
+    assetId: "25", quantity: 2,
+    copies: [{ uaid: "501", holdStatus: "no_reported_hold" }, { uaid: "502", holdStatus: "on_hold" }],
+  }]);
+  assert.deepEqual((await inventory("1", { assetId: "25" })).assets, secondInventoryPage.assets);
+  assert.equal((await inventory("1", { assetId: "26" })).totalCopies, 0);
+  assert.equal(urls.filter((url) => url === firstInventoryPage.source).length, 1);
+  const privateInventory = await inventory("2");
+  assert.equal(privateInventory.status, "private");
+  assert.equal(privateInventory.totalCopies, null);
+  assert.deepEqual(privateInventory.assets, []);
+  const terminatedInventory = await inventory("3");
+  assert.equal(terminatedInventory.status, "terminated");
+  assert.equal(terminatedInventory.accountTradeEligibility, "ineligible");
+  const emptyInventory = await inventory("4");
+  assert.equal(emptyInventory.status, "ok");
+  assert.equal(emptyInventory.totalCopies, 0);
+  assert.equal((await inventory("5")).status, "not_found");
+  assert.equal((await inventory("6")).httpStatus, 429);
+  const partialInventory = await inventory("7");
+  assert.equal(partialInventory.status, "partial");
+  assert.equal(partialInventory.holdCoverage, "unavailable");
+  assert.deepEqual(partialInventory.assets, [{
+    assetId: "25", quantity: 1, copies: [{ uaid: "501", holdStatus: "unknown" }],
+  }]);
+  const partialHolds = await inventory("8");
+  assert.equal(partialHolds.holdCoverage, "partial");
+  assert.deepEqual(partialHolds.assets[0].copies, [
+    { uaid: "501", holdStatus: "on_hold" }, { uaid: "502", holdStatus: "unknown" },
+  ]);
+  assert.equal((await inventory("9")).status, "unavailable");
 
   const discussionQuery = { items: [{ name: biaName, acronym: "BIA" }, { name: "Antlers", aliases: ["Black Antlers"] }], limit: 1 };
   const discussion = await call("search_community_discussions", discussionQuery);

@@ -13,6 +13,7 @@ import { tradeContext, tradeContextInput } from "./trade-context.mjs";
 import { searchLimiteds, searchLimitedsInput } from "./search-limiteds.mjs";
 import { searchTradeAds, searchTradeAdsInput } from "./trade-ads.mjs";
 import { getMarketHistory } from "./market-history.mjs";
+import { getPlayerInventory } from "./player-inventory.mjs";
 import { createCommunityDiscussionClient, discussionInput, getItemCommunityDiscussion, itemDiscussionInput } from "./community-discussions.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/).describe("Roblox ID as a decimal string");
@@ -67,6 +68,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     z.strictObject({ uaid: id.optional(), collectibleInstanceId: collectibleInstanceId.optional(), page, limit })
       .refine(({ uaid, collectibleInstanceId }) => Boolean(uaid) !== Boolean(collectibleInstanceId),
         "Provide either uaid or collectibleInstanceId."), copyHistory);
+  register("get_player_inventory", "Look up a Roblox user ID's public Limited inventory on Rolimon's. Returns asset IDs, observed quantities and individual UAIDs, with Rolimon's reported hold status for each copy. No reported hold does not establish that the copy or account can trade. Optionally filter by assetId. Pages are ordered by asset ID and totals apply to the filter. Private, terminated, missing, and unavailable inventories have null totals.",
+    z.strictObject({ userId: id, assetId: id.optional(), page, limit }), getPlayerInventory);
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
