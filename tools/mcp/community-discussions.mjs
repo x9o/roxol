@@ -5,6 +5,7 @@ import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { findItems } from "./data.mjs";
 
 const { createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
+const discussionNicknameAssets = new Map([["classic fedora", "1029025"]]);
 const channelSources = [
   ["RoUtility", "lounge", "1417497445264265348/1515460098296778964"],
   ["RoUtility", "discussion", "1417497445264265348/1517419062504980540"],
@@ -40,7 +41,11 @@ export const itemDiscussionInput = z.strictObject({
 export async function getItemCommunityDiscussion({ query, aliases, days, community, channel, limit }, readDiscussions) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const scope = { days, since, limit, ...(community && { community }), ...(channel && { channel }) };
-  const lookup = await findItems({ query, exact: true, limit: 5 });
+  let lookup = await findItems({ query, exact: true, limit: 5 });
+  const nicknameAsset = lookup.total === 0 ? discussionNicknameAssets.get(query.toLowerCase()) : undefined;
+  if (nicknameAsset) {
+    lookup = await findItems({ query: nicknameAsset, kind: "asset", exact: true, limit: 5 });
+  }
   if (lookup.total > 1) {
     return { query, scope, status: "ambiguous_item", candidates: lookup.items, candidateCount: lookup.total };
   }
@@ -50,7 +55,11 @@ export async function getItemCommunityDiscussion({ query, aliases, days, communi
   }
 
   const discussion = await readDiscussions({
-    items: [{ name: resolved?.name ?? query, acronym: resolved?.acronym, aliases }],
+    items: [{
+      name: resolved?.name ?? query,
+      acronym: resolved?.acronym,
+      aliases: resolved && nicknameAsset ? [query, ...(aliases ?? [])] : aliases,
+    }],
     community, channel, since, limit,
   });
   return { query, scope, item: resolved ?? null, ...discussion };

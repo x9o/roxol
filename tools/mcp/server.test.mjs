@@ -18,6 +18,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const assetId = "439945661";
   const biaId = "398674411";
   const biaName = "Black Iron Antlers";
+  const fedoraId = "1029025";
+  const fedoraName = "The Classic ROBLOX Fedora";
   const biaPostIds = Array.from({ length: 31 }, (_, index) => String(1450000000000000000n + BigInt(index)));
   const uaid = "9007199254740993";
   const collectibleInstanceId = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b3f9";
@@ -42,6 +44,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const discussionId = "1460000000000000000";
   const aliasDiscussionId = "1460000000000000001";
   const oldDiscussionId = "1460000000000000002";
+  const fedoraDiscussionId = "1460000000000000003";
   const newerId = "1450000001000000000";
   const imageId = "1500000000000000001";
   const partialId = "1500000000000000002";
@@ -127,6 +130,12 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         assert.equal(init.redirect, "error");
         assert.equal(offset, 0);
         if (discussionSource === discussionChannels[1]) return new Response(null, { status: 403 });
+        if (discussionSource === discussionChannels[0] && term === "CF") {
+          return Response.json({ total_results: 1, messages: [[{
+            id: fedoraDiscussionId, channel_id, hit: true, content: "CF has demand.",
+            timestamp: new Date((now - 3600) * 1000).toISOString(),
+          }]] });
+        }
         if (discussionSource === discussionChannels[0] && term === "Black Iron") {
           const messages = [
             [{ id: aliasDiscussionId, channel_id, hit: true, content: "Black Iron has demand.",
@@ -237,6 +246,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.hostname === "api.rolimons.com") return Response.json({ success: true, assets: {
       [assetId]: ["Silver King of the Night ", "SKOTN", 10000, 12000, 12000, 3, 2, -1, -1, -1],
       [biaId]: [biaName, "BIA", 10000, 12000, 12000, 3, 2, -1, -1],
+      [fedoraId]: [fedoraName, "CF", 10000, 12000, 12000, 3, 2, -1, -1],
       "9": ["Other Limited", "OL", 22000, -1, 22000, 3, 2, -1, -1, -1],
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
     }, bundles: { "12345": ["Fixture Face", "", 14000, 15000, 15000, 3, 2, -1, -1, -1] } });
@@ -493,6 +503,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const nicknameDiscussion = await call(itemDiscussionTool, { query: "Black Iron", community: "RoUtility", channel: "lounge" });
   assert.equal(nicknameDiscussion.item, null);
   assert.deepEqual(nicknameDiscussion.items[0].postIds, [aliasDiscussionId, oldDiscussionId]);
+  const fedoraScope = { community: "RoUtility", channel: "lounge" };
+  const fedoraById = await call(itemDiscussionTool, { ...fedoraScope, query: fedoraId });
+  const fedoraByNickname = await call(itemDiscussionTool, { ...fedoraScope, query: "Classic Fedora" });
+  assert.equal(fedoraById.item.id, fedoraId);
+  assert.deepEqual(fedoraByNickname.item, fedoraById.item);
+  assert.deepEqual(fedoraByNickname.sources[0].searches.map(({ term }) => term), ["CF", fedoraName, "Classic Fedora"]);
+  assert.deepEqual(fedoraByNickname.items[0].postIds, [fedoraDiscussionId]);
   assert.equal((await call(itemDiscussionTool, { query: "1234567890" })).status, "not_found");
   assert.equal((await client.callTool({
     name: itemDiscussionTool, arguments: { query: "BIA", community: "RoUtility", channel: "value-discussion" },
