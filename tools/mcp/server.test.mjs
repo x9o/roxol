@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { tradeProofs } from "./data.mjs";
@@ -298,7 +299,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const screenshotOptions = { env: { ROXOL_PROOF_VISION_KEY: "fixture-vision", ROXOL_PROOF_INDEX_DIR: indexDirectory },
     readAliases, readImage: readLiveProofs.readImage };
   const screenshots = await createScreenshotIndex(screenshotOptions);
-  const readDiscussions = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: proofToken });
+  const readDiscussions = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: proofToken }, {
+    requestIntervalMs: 0,
+  });
   const server = createRoxolServer({ proofs, readLiveProofs, readAliases, screenshots, readDiscussions }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   const endpoint = new URL(`http://127.0.0.1:${server.address().port}/mcp`);
@@ -804,6 +807,57 @@ test("trade context OP benchmarks orient proofs, reprice both baskets, and count
   assert.deepEqual(stats.samples.map(({ match, overpay, dateBasis }) => [match, overpay, dateBasis]), [
     ["exact_baskets", 0, "reported_completion"], ["same_focal_item_and_shape", 100, "discord_post"],
   ]);
+});
+
+test("community discussions pace requests by guild, retry short limits, and reuse searches", async () => {
+  const activeRoutes = new Set();
+  const requestTimes = new Map();
+  const limitedRoute = "/api/v9/guilds/1417497445264265348/messages/search";
+  const result = { messages: [], total_results: 0 };
+  const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
+    requestIntervalMs: 5,
+    async request(url) {
+      const route = new URL(url).pathname;
+      assert.equal(activeRoutes.has(route), false);
+      activeRoutes.add(route);
+      const times = requestTimes.get(route) ?? [];
+      times.push(performance.now());
+      requestTimes.set(route, times);
+      await delay(1);
+      activeRoutes.delete(route);
+      if (route === limitedRoute && times.length === 1) {
+        return new Response(null, { status: 429, headers: { "Retry-After": "0.025" } });
+      }
+      return Response.json(result);
+    },
+  });
+  const query = { items: [{ name: "BIA" }], limit: 1 };
+  const responses = await Promise.all([client(query), client({ ...query, limit: 2 })]);
+  assert.ok(responses.every(({ sources }) => sources.length === 5 && sources.every(({ status }) => status === "ok")));
+  assert.deepEqual([...requestTimes.values()].map(({ length }) => length), [3, 3]);
+  const [first, retry] = requestTimes.get(limitedRoute);
+  assert.ok(retry - first >= 25);
+  await client(query);
+  assert.deepEqual([...requestTimes.values()].map(({ length }) => length), [3, 3]);
+});
+
+test("community discussions honor a long cooldown across channels in the same guild", async () => {
+  const requests = [];
+  const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
+    requestIntervalMs: 0,
+    async request(url) {
+      requests.push(url);
+      return url.includes("/1417497445264265348/") ?
+        new Response(null, { status: 429, headers: { "Retry-After": "120" } }) :
+        Response.json({ messages: [], total_results: 0 });
+    },
+  });
+  for (const name of ["BIA", "SKOTN"]) {
+    const { sources, partial } = await client({ items: [{ name }], limit: 1 });
+    assert.equal(partial, true);
+    assert.deepEqual(sources.map(({ httpStatus }) => httpStatus), [429, 429, undefined, undefined, undefined]);
+  }
+  assert.equal(requests.filter((url) => url.includes("/1417497445264265348/")).length, 1);
 });
 
 test("MCP retries an empty legacy face lookup with its mapped bundle name in Discord", async (t) => {

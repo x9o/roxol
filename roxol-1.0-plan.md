@@ -51,7 +51,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 - [x] Search the five authorized RoUtility and Rolimon's Discord channels in local MCP by item name, acronym, and alias. Return timestamped, deduplicated excerpts grouped by item with message links and per-channel coverage.
 - [x] Enable searches on the configured ChatGPT tunnel endpoint.
-- [ ] Verify live results with a current Discord credential that can read the five channels.
+- [x] Pace community searches by Discord server, respect cooldowns, and reuse recent or in-flight searches.
+- [x] Verify live results with a current Discord credential that can read the five channels.
 - [ ] Retrieve publicly accessible inventories with item quantities, UAIDs, and known trading availability.
 - [ ] Retrieve publicly available owners of specified items.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
