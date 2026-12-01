@@ -63,24 +63,6 @@ proofToken.addEventListener("change", async () => {
   }
 });
 
-async function showAccount() {
-  const status = document.querySelector("#account-status");
-  try {
-    const account = await chrome.runtime.sendMessage({ type: "roxol:read-account" });
-    if (account?.status === "signed-in") {
-      status.textContent = `Signed in as ${account.username}`;
-      return;
-    }
-    if (account?.status === "signed-out") {
-      status.textContent = "Sign in to Roblox to see your trades.";
-      return;
-    }
-  } catch {
-    // Extension reloads and browser errors share the unavailable state.
-  }
-  status.textContent = "Roblox session unavailable.";
-}
-
 async function showTradeTabStatus() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) return;
@@ -91,6 +73,5 @@ async function showTradeTabStatus() {
 }
 
 document.querySelector("#open-trades").href = ROBLOX_TRADES_URL;
-void showAccount();
 // Most tabs do not have a Roxol content script.
 void showTradeTabStatus().catch(() => {});

@@ -11,7 +11,7 @@ main {
   padding: 10px 12px;
 }
 
-.account {
+.settings-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -41,8 +41,7 @@ h1 {
 }
 
 p { margin: 0; color: var(--roxol-muted); }
-.account p { grid-column: 1 / -1; overflow-wrap: anywhere; font-size: .8125rem; }
-#page-status { font-size: .75rem; }
+#page-status { grid-column: 1 / -1; font-size: .75rem; }
 
 form {
   display: grid;

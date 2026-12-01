@@ -5,7 +5,6 @@ importScripts(
 );
 
 const AUTHENTICATED_USER_URL = "https://users.roblox.com/v1/users/authenticated";
-const SETTINGS_PAGE = chrome.runtime.getURL("popup/popup.html");
 const COOLDOWN_KEY = "robloxAuthenticatedRetryAt";
 let privateRetryAt = 0;
 const cooldownReady = chrome.storage.session.get(COOLDOWN_KEY).then((stored) => {
@@ -42,12 +41,11 @@ async function fetchAccount() {
   if (!response.ok) return { status: "unavailable" };
 
   const account = await response.json();
-  if (!Number.isSafeInteger(account?.id) || account.id < 1 ||
-      typeof account.name !== "string" || !account.name.trim()) {
+  if (!Number.isSafeInteger(account?.id) || account.id < 1) {
     return { status: "unavailable" };
   }
 
-  return { status: "signed-in", username: account.name, id: String(account.id) };
+  return { status: "signed-in", id: String(account.id) };
 }
 
 let accountRequest;
@@ -59,16 +57,6 @@ function readAccount() {
   accountRequest ??= fetchAccount().finally(() => { accountRequest = null; });
   return accountRequest;
 }
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.url !== SETTINGS_PAGE || message?.type !== "roxol:read-account") {
-    return;
-  }
-
-  readAccount().then(({ status, username }) => sendResponse({ status, username }),
-    () => sendResponse({ status: "unavailable" }));
-  return true;
-});
 
 async function fetchTrade(id, selfId) {
   const { response, retryAt } = await requestPrivateRoblox(`https://trades.roblox.com/v2/trades/${id}`);

@@ -15,17 +15,17 @@ Roxol helps you research Roblox Limiteds and compare trades. The Chrome and Edge
 3. Select **Load unpacked** and choose the repository's `extension` folder, the one containing `manifest.json`.
 4. Open or refresh a Roblox Marketplace listing. Sign in to Roblox for **Trades**, or open Roxol from the browser toolbar and select **Open Trades**.
 
-The toolbar popup shows your Roblox sign-in status and lets you toggle item stats, sales history, trade comparisons, and other enhancements. Settings are saved in your browser profile and apply to open Roblox tabs as you change them.
+The toolbar popup lets you toggle item stats, sales history, trade comparisons, and other enhancements. Settings are saved in your browser profile and apply to open Roblox tabs as you change them.
 
 The browser toolbar and popup display Roxol's circular logo. If you update an existing unpacked installation, select **Reload** on the browser's Extensions page to pick up the new icon.
 
-![Roxol extension popup with Roblox sign-in status, Open Trades, and feature switches](docs/screenshots/extension-popup.png)
+![Roxol extension popup with Open Trades and feature switches](docs/screenshots/extension-popup.png)
 
 ### Roblox account access
 
 Roxol is read-only with respect to your Roblox account. You use Roblox’s own controls to buy items, change account settings, or send, accept, decline, and cancel trades.
 
-Your browser attaches your Roblox session cookie to read requests sent to Roblox to check which account is signed in, load trade details, and check whether you can trade with another user. Roxol has no permission to access cookies through the extension API and never reads, copies, stores, or forwards the cookie itself. Public market lookups omit cookies. [Account and trade reads](extension/background/background.js) · [Trade eligibility check](extension/background/market.js) · [Public market requests](extension/background/public-market.js)
+Your browser attaches your Roblox session cookie when Roxol asks Roblox for the account ID to tell which side of a trade is yours, reads trade details, or checks whether you can trade with another user. Roxol has no permission to access cookies through the extension API and never reads, copies, stores, or forwards the cookie itself. Public market lookups omit cookies. [Account and trade reads](extension/background/background.js) · [Trade eligibility check](extension/background/market.js) · [Public market requests](extension/background/public-market.js)
 
 Roblox makes its own enforcement decisions. Roxol’s read-only design cannot guarantee how Roblox will treat extension use.
 
