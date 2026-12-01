@@ -4,8 +4,7 @@ const { request, cached, remember } = market;
 const reportRegistry = "https://rotility.com/stolen";
 const reportFeed = "https://rotility.com/api/ext/stolen";
 const reportCache = new Map();
-const dayMs = 86_400_000;
-export const screeningLimit = 20;
+export const ownershipSampleLimit = 20;
 
 async function fetchReports() {
   const { status, data } = await request(reportFeed);
@@ -61,10 +60,10 @@ export function matchCopyReport({ uaid }, item, registry, ref) {
     url: `${reportRegistry}/${match.reportId}` };
 }
 
-export function screenOwnership(lookup, ref) {
+export function summarizeOwnership(lookup, ref) {
   const { status, currentOwner, records, hasMore } = lookup;
   const source = ref(lookup);
-  if (status !== "ok") return { coverage: { status, source }, flags: [] };
+  if (status !== "ok") return { status, source };
 
   const observations = new Map();
   for (const row of [currentOwner, ...records]) {
@@ -74,38 +73,23 @@ export function screenOwnership(lookup, ref) {
     observations.set(row.at, owners);
   }
 
-  const flags = new Map();
-  const recent = [];
-  let previousOwner, reviewable = false, gaps = 0;
-  // Walk forward in time and restart after hidden or conflicting observations.
+  let previous, latestVisibleOwnerChange, gaps = 0;
+  // A pair of visible snapshots brackets an observed change. A gap breaks the pair.
   for (const at of [...observations.keys()].sort()) {
     const owners = observations.get(at);
     const [owner] = owners;
     if (owners.size !== 1 || !owner) {
-      recent.length = 0;
-      previousOwner = undefined;
+      previous = undefined;
       gaps++;
       continue;
     }
-    if (owner === previousOwner) continue;
-    previousOwner = owner;
-    recent.push({ owner, at });
-    if (recent.length < 3) continue;
-
-    reviewable = true;
-    const [first, , last] = recent;
-    recent.shift();
-    const elapsed = Date.parse(last.at) - Date.parse(first.at);
-    if (first.owner !== last.owner && elapsed <= dayMs) {
-      flags.set("rapid_owner_changes", { type: "rapid_owner_changes", from: first.at, to: last.at, source });
+    if (previous && owner !== previous.owner) {
+      latestVisibleOwnerChange = { earlierObservedAt: previous.at, laterObservedAt: at };
     }
-    if (first.owner === last.owner && elapsed <= 7 * dayMs) {
-      flags.set("quick_return_to_owner", { type: "quick_return_to_owner", from: first.at, to: last.at, source });
-    }
+    previous = { owner, at };
   }
   return {
-    coverage: { status: reviewable ? "ok" : "insufficient_history", source,
-      timestamps: observations.size, ambiguousOrHiddenTimestamps: gaps, hasMore },
-    flags: [...flags.values()],
+    status, source, timestamps: observations.size, ambiguousOrHiddenTimestamps: gaps, hasMore,
+    ...(latestVisibleOwnerChange ? { latestVisibleOwnerChange } : {}),
   };
 }

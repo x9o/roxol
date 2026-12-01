@@ -2,7 +2,7 @@ import { z } from "zod";
 import { copyHistory, findItems, history, itemStatsBatch, tradeProofs } from "./data.mjs";
 import { proofOrigin } from "./proofs.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
-import { canCheckReports, matchCopyReport, readCopyReports, screenOwnership, screeningLimit } from "./copy-risk.mjs";
+import { canCheckReports, matchCopyReport, ownershipSampleLimit, readCopyReports, summarizeOwnership } from "./copy-risk.mjs";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 
@@ -208,7 +208,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
   async function lookUpCopy(copy) {
     const lookup = copy.uaid ? { uaid: copy.uaid } : { collectibleInstanceId: copy.collectibleInstanceId };
     const key = lookup.uaid ?? lookup.collectibleInstanceId;
-    if (!copyReads.has(key)) copyReads.set(key, copyHistory({ ...lookup, page: 1, limit: screeningLimit }));
+    if (!copyReads.has(key)) copyReads.set(key, copyHistory({ ...lookup, page: 1, limit: ownershipSampleLimit }));
     return copyReads.get(key);
   }
 
@@ -276,12 +276,12 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
         reports: { status: "copy_identity_unverified" }, flags: [] };
       continue;
     }
-    const { coverage, flags } = screenOwnership(lookup, ref);
+    const ownershipSummary = summarizeOwnership(lookup, ref);
     const item = lookup.status === "ok" ? `asset:${lookup.copy.assetId}` : entry.item;
     const report = matchCopyReport(entry.copy, item, reports, ref);
-    if (report.url) flags.push({ type: report.status === "disputed" ? "disputed_stolen_report" : "active_stolen_report",
-      url: report.url, source: report.source });
-    entry.copyRisk = { ownership: coverage, reports: report, flags };
+    const flags = report.url ? [{ type: report.status === "disputed" ? "disputed_stolen_report" : "active_stolen_report",
+      url: report.url, source: report.source }] : [];
+    entry.copyRisk = { ownership: ownershipSummary, reports: report, flags };
   }
 
   const entries = resolved.map(({ entry }) => entry);
