@@ -253,6 +253,14 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         side_b_items: [{ asset_id: "9", rap: 12100, value_then: 0 }],
       }] });
     }
+    if (url.href === "https://rotility.com/api/ext/stolen") {
+      return Response.json({ copies: [
+        [501, `asset:${assetId}`, 42, 31, 0],
+        [502, `asset:${assetId}`, null, 32, 1],
+        [503, "asset:9", null, 33, 0],
+        [0, `asset:${assetId}`, 42, 34, 0],
+      ] });
+    }
     if (url.hostname === "routility.io") {
       if (url.pathname === "/web/uaid/777") return new Response(null, { status: 404 });
       if (url.pathname === "/web/uaid/888") return new Response(null, { status: 429 });
@@ -268,6 +276,16 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       };
       if (url.pathname === `/web/uaid/${uaid}` || url.pathname === `/web/ciiid/${collectibleInstanceId}`) {
         return Response.json(copy);
+      }
+      const screenedUaid = url.pathname.match(/^\/web\/uaid\/(50[1-4])$/)?.[1];
+      if (screenedUaid) {
+        const owners = ["101", "202", "303", "202"].map((player_id, index) => ({
+          player_id, ts_sec: 1763769600 + index * 7200,
+        }));
+        owners.push({ ...owners[2] }, { player_id: "404", ts_sec: owners[2].ts_sec, _prev: true });
+        return Response.json({ ...copy, uaid: screenedUaid, ciid: null,
+          current_owner: owners[3], owners: screenedUaid === "501" ? owners : screenedUaid === "504"
+            ? [owners[0], owners[1], { ...owners[1], player_id: "404" }, owners[2]] : [] });
       }
       if (url.pathname === "/web/uaid/999") return Response.json(copy);
     }
@@ -598,6 +616,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(context.ownership[uaid].records[0].current, true);
   assert.equal(context.ownership[uaid].hasMore, true);
   assert.equal(context.ownership[uaid].records.length, 2);
+  assert.equal(context.give.items[1].copyRisk.ownership.status, "insufficient_history");
+  assert.equal(context.give.items[1].copyRisk.ownership.ambiguousOrHiddenTimestamps, 1);
+  assert.equal(context.give.items[1].copyRisk.reports.status, "unsupported_uaid");
+  assert.deepEqual(context.give.items[1].copyRisk.flags, []);
   assert.equal(context.sources[context.tradeLookup].reason, "requires_authorized_roblox_session");
   assert.equal(Object.keys(context.proofs).length, 2);
   assert.deepEqual(context.proofOrigin, live.proofOrigin);
@@ -617,10 +639,43 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(byCopy.proofs, undefined);
   assert.equal(byCopy.comparableOverpay, undefined);
 
+  const screened = await call("get_trade_context", {
+    give: { items: [{ id: assetId, uaid: "501" }, { id: assetId, uaid: "503" }] },
+    receive: { items: [{ id: assetId, uaid: "502" }, { id: assetId, uaid: "504" },
+      { id: assetId, uaid: "888" }] }, proofLimit: 0, discussionLimit: 0,
+  });
+  assert.equal(screened.ownership, undefined);
+  const active = screened.give.items[0].copyRisk;
+  assert.equal(active.ownership.status, "ok");
+  const ownerSource = screened.sources[active.ownership.source];
+  assert.equal(ownerSource.url, "https://routility.io/web/uaid/501");
+  assert.deepEqual(active.flags, [
+    { type: "rapid_owner_changes", from: "2025-11-22T00:00:00.000Z",
+      to: "2025-11-22T04:00:00.000Z", source: active.ownership.source },
+    { type: "quick_return_to_owner", from: "2025-11-22T02:00:00.000Z",
+      to: "2025-11-22T06:00:00.000Z", source: active.ownership.source },
+    { type: "active_stolen_report", url: "https://rotility.com/stolen/31", source: active.reports.source },
+  ]);
+  assert.equal(screened.give.items[1].copyRisk.reports.status, "item_mismatch");
+  assert.deepEqual(screened.give.items[1].copyRisk.flags, []);
+  const [disputed, unlisted, missingOwnership] = screened.receive.items.map(({ copyRisk }) => copyRisk);
+  assert.deepEqual(disputed.flags, [
+    { type: "disputed_stolen_report", url: "https://rotility.com/stolen/32", source: active.reports.source },
+  ]);
+  assert.equal(unlisted.reports.status, "no_match");
+  assert.equal(unlisted.ownership.ambiguousOrHiddenTimestamps, 1);
+  assert.deepEqual(unlisted.flags, []);
+  assert.equal(missingOwnership.ownership.status, "unavailable");
+  assert.equal(missingOwnership.reports.status, "no_match");
+  assert.equal(screened.sources[missingOwnership.ownership.source].httpStatus, 429);
+  assert.equal(urls.filter((url) => url === "https://rotility.com/api/ext/stolen").length, 1);
+
   const mismatch = await call("get_trade_context", {
     give: { items: [{ id: "9", uaid }] }, receive: { items: [{ id: "777" }] }, proofLimit: 0, ownershipLimit: 1,
   });
   assert.equal(mismatch.give.items[0].copyStatus, "mismatch");
+  assert.deepEqual(mismatch.give.items[0].copyRisk.flags, []);
+  assert.equal(mismatch.give.items[0].copyRisk.reports.status, "copy_identity_unverified");
   assert.deepEqual(mismatch.ownership, {});
   assert.equal(mismatch.receive.totalRap, null);
   assert.equal(mismatch.nominalWL.value, null);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { copyHistory, findItems, history, itemStatsBatch, tradeProofs } from "./data.mjs";
 import { proofOrigin } from "./proofs.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
+import { canCheckReports, matchCopyReport, readCopyReports, screenOwnership, screeningLimit } from "./copy-risk.mjs";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 
@@ -34,7 +35,7 @@ export const tradeContextInput = z.strictObject({
   discussionLimit: z.number().int().min(0).max(10).default(3)
     .describe("Maximum Discord discussion posts per distinct item. Zero skips discussion search."),
   ownershipLimit: z.number().int().min(0).max(20).default(0)
-    .describe("Maximum ownership observations per known copy. Zero omits history."),
+    .describe("Maximum ownership observations shown per known copy. Zero omits the history rows. Copy risk screening runs independently."),
 }).refine(({ give, receive, tradeId }) => tradeId || give?.items.length || receive?.items.length || give?.robux || receive?.robux,
   "Provide a trade ID or at least one item or Robux amount.");
 
@@ -59,7 +60,7 @@ function copyIds({ uaid, collectibleInstanceId }) {
   return { ...(uaid ? { uaid } : {}), ...(collectibleInstanceId ? { collectibleInstanceId } : {}) };
 }
 
-async function resolveItem(input, lookUpCopy, ref, ownershipLimit) {
+async function resolveItem(input, lookUpCopy, ref) {
   const { id, query, kind, quantity = 1, ...copy } = typeof input === "string"
     ? { query: input } : input;
   const hasCopy = Boolean(copy.uaid || copy.collectibleInstanceId);
@@ -81,25 +82,23 @@ async function resolveItem(input, lookUpCopy, ref, ownershipLimit) {
   }
   if (hasCopy) {
     entry.copy = copyIds(copy);
-    if ((ownershipLimit && target) || (!numericId && !query)) {
-      lookup = await lookUpCopy(copy);
-      entry.copySource = ref(lookup);
-      if (lookup.status === "ok") {
-        const tracked = lookup.copy;
-        const mismatch = (kind && kind !== "asset") || (target && (target.kind !== "asset" || target.id !== tracked.assetId)) ||
-          (copy.uaid && tracked.uaid && copy.uaid !== tracked.uaid) ||
-          (copy.collectibleInstanceId && tracked.collectibleInstanceId && copy.collectibleInstanceId !== tracked.collectibleInstanceId);
-        const unverifiedPair = copy.uaid && copy.collectibleInstanceId && (!tracked.uaid || !tracked.collectibleInstanceId);
-        if (mismatch || unverifiedPair) {
-          entry.copyStatus = mismatch ? "mismatch" : "unverified_copy_ids";
-          lookup = undefined;
-        } else {
-          entry.copy = { ...entry.copy, ...copyIds(tracked), ...(tracked.serial ? { serial: tracked.serial } : {}) };
-          target ??= { kind: "asset", id: tracked.assetId };
-        }
+    lookup = await lookUpCopy(copy);
+    entry.copySource = ref(lookup);
+    if (lookup.status === "ok") {
+      const tracked = lookup.copy;
+      const mismatch = (kind && kind !== "asset") || (target && (target.kind !== "asset" || target.id !== tracked.assetId)) ||
+        (copy.uaid && tracked.uaid && copy.uaid !== tracked.uaid) ||
+        (copy.collectibleInstanceId && tracked.collectibleInstanceId && copy.collectibleInstanceId !== tracked.collectibleInstanceId);
+      const unverifiedPair = copy.uaid && copy.collectibleInstanceId && (!tracked.uaid || !tracked.collectibleInstanceId);
+      if (mismatch || unverifiedPair) {
+        entry.copyStatus = mismatch ? "mismatch" : "unverified_copy_ids";
+        lookup = undefined;
       } else {
-        entry.copyStatus = lookup.status;
+        entry.copy = { ...entry.copy, ...copyIds(tracked), ...(tracked.serial ? { serial: tracked.serial } : {}) };
+        if (!query) target ??= { kind: "asset", id: tracked.assetId };
       }
+    } else {
+      entry.copyStatus = lookup.status;
     }
   }
   if (target) entry.item = keyOf(target);
@@ -209,13 +208,14 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
   async function lookUpCopy(copy) {
     const lookup = copy.uaid ? { uaid: copy.uaid } : { collectibleInstanceId: copy.collectibleInstanceId };
     const key = lookup.uaid ?? lookup.collectibleInstanceId;
-    if (!copyReads.has(key)) copyReads.set(key, copyHistory({ ...lookup, page: 1, limit: ownershipLimit || 1 }));
+    if (!copyReads.has(key)) copyReads.set(key, copyHistory({ ...lookup, page: 1, limit: screeningLimit }));
     return copyReads.get(key);
   }
 
   const sides = [give, receive];
   const input = sides.flatMap((side) => side?.items ?? []);
-  const resolved = await Promise.all(input.map((entry) => resolveItem(entry, lookUpCopy, ref, ownershipLimit)));
+  const resolved = await Promise.all(input.map((entry) => resolveItem(entry, lookUpCopy, ref)));
+  const registry = resolved.some(({ entry, lookup }) => lookup && canCheckReports(entry.copy.uaid)) ? readCopyReports() : null;
   const targetsByKey = new Map();
   const ownership = {};
   const uniqueCopies = new Set();
@@ -267,6 +267,22 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
       ...(evidence ? { proofs: addProofs(evidence, proofs, proofRecords, ref) } : {}),
     }];
   })));
+
+  const reports = await registry;
+  for (const { entry, lookup } of resolved) {
+    if (!entry.copy) continue;
+    if (!lookup) {
+      entry.copyRisk = { ownership: { status: entry.copyStatus, source: entry.copySource },
+        reports: { status: "copy_identity_unverified" }, flags: [] };
+      continue;
+    }
+    const { coverage, flags } = screenOwnership(lookup, ref);
+    const item = lookup.status === "ok" ? `asset:${lookup.copy.assetId}` : entry.item;
+    const report = matchCopyReport(entry.copy, item, reports, ref);
+    if (report.url) flags.push({ type: report.status === "disputed" ? "disputed_stolen_report" : "active_stolen_report",
+      url: report.url, source: report.source });
+    entry.copyRisk = { ownership: coverage, reports: report, flags };
+  }
 
   const entries = resolved.map(({ entry }) => entry);
   const haveOffers = Boolean(give && receive);

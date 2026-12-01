@@ -12,7 +12,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
 - [x] Return comparable overpay (OP) statistics from recent reviewed and indexed proofs on a common current pricing basis.
 - [x] Include relevant community discussions in local MCP trade context.
-- [ ] Include UAID risk flags based on ownership patterns and credible reports.
+- [x] Include UAID risk flags based on RoUtility ownership patterns and exact matches in Rotility's stolen-item registry. Report coverage for each source and distinguish active from disputed reports.
 
 ### `get_market_history`
 
@@ -68,7 +68,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [ ] Include sales frequency, green sales percentage, and reseller depth as liquidity measures.
 - [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.
 - [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
-- [ ] Add rule-based ownership anomaly detection and credible report matching.
+- [x] Detect rapid ownership changes and quick returns to a previous owner, and match active or disputed stolen-item reports by exact UAID in `get_trade_context`.
+- [ ] Incorporate copy risk signals into the shared item assessment.
 
 ### Shared skill instructions
 
