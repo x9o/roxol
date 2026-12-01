@@ -358,6 +358,23 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(forwardedDiscussion.structuredContent.sources[0].reason, "public_mcp_disabled");
   assert.equal(urls.length, priorRequestCount);
 
+  const publicHost = "roxol.example.test";
+  const publicServer = createRoxolServer({ publicHost, proofs, readLiveProofs, readAliases, screenshots, readDiscussions })
+    .listen(0, "127.0.0.1");
+  await new Promise((resolve) => publicServer.once("listening", resolve));
+  t.after(() => new Promise((resolve, reject) => publicServer.close((error) => error ? reject(error) : resolve())));
+  const publicEndpoint = new URL(`http://127.0.0.1:${publicServer.address().port}/mcp`);
+  const publicClient = new Client({ name: "roxol-chatgpt-test", version: "1.0.0" });
+  await publicClient.connect(new StreamableHTTPClientTransport(publicEndpoint, { requestInit: {
+    headers: { host: publicHost, origin: "https://chatgpt.com", "x-forwarded-for": "192.0.2.1" },
+  } }));
+  t.after(() => publicClient.close());
+  const publicDiscussion = await publicClient.callTool({ name: "search_community_discussions", arguments: discussionQuery });
+  assert.deepEqual(publicDiscussion.structuredContent.posts, discussion.posts);
+  assert.deepEqual(publicDiscussion.structuredContent.items, discussion.items);
+  assert.deepEqual(publicDiscussion.structuredContent.sources.map(({ status }) => status),
+    discussion.sources.map(({ status }) => status));
+
   const [search, stats] = await Promise.all([
     call("find_items", { query: "SKOTN" }),
     call("get_item_stats", { id: assetId }),
@@ -595,6 +612,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   });
   const givenKey = `asset:${assetId}`;
   assert.deepEqual(context.communityDiscussions.items[givenKey].postIds, [discussionId]);
+  const publicContext = await publicClient.callTool({ name: "get_trade_context", arguments: {
+    give: { items: ["SKOTN"] }, proofLimit: 0,
+  } });
+  assert.deepEqual(publicContext.structuredContent.communityDiscussions.items[givenKey].postIds, [discussionId]);
   const withoutDiscussion = await call("get_trade_context", { give: { items: [assetId] }, proofLimit: 0, discussionLimit: 0 });
   assert.equal("communityDiscussions" in withoutDiscussion, false);
   assert.deepEqual(Object.keys(context.items), [givenKey, "asset:9"]);

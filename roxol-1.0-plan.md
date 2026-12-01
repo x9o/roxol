@@ -11,7 +11,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve independent market and proof data concurrently.
 - [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
 - [x] Return comparable overpay (OP) statistics from recent reviewed and indexed proofs on a common current pricing basis.
-- [x] Include relevant community discussions in local MCP trade context.
+- [x] Include relevant community discussions in trade context on local MCP and the configured ChatGPT endpoint.
 - [x] Flag exact UAID matches in Rotility's stolen-item registry and distinguish active from disputed reports. Include RoUtility observation dates and coverage to help corroborate reports.
 
 ### `get_market_history`
@@ -50,6 +50,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 ## 2. Add new MCP capabilities
 
 - [x] Search the five authorized RoUtility and Rolimon's Discord channels in local MCP by item name, acronym, and alias. Return timestamped, deduplicated excerpts grouped by item with message links and per-channel coverage.
+- [x] Enable searches on the configured ChatGPT tunnel endpoint.
 - [ ] Verify live results with a current Discord credential that can read the five channels.
 - [ ] Retrieve publicly accessible inventories with item quantities, UAIDs, and known trading availability.
 - [ ] Retrieve publicly available owners of specified items.
