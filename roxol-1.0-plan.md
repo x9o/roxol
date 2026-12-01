@@ -55,6 +55,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Verify live results with a current Discord credential that can read the five channels.
 - [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and result-limit filters.
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.
+- [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [ ] Retrieve publicly available owners of specified items.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
 - [ ] Expose a shared item profile that combines market data and calculated statistics for both skills.

@@ -17,6 +17,9 @@ import { getPlayerInventory } from "./player-inventory.mjs";
 import { createCommunityDiscussionClient, discussionInput, getItemCommunityDiscussion, itemDiscussionInput } from "./community-discussions.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/).describe("Roblox ID as a decimal string");
+const username = z.string().trim().regex(/^@?[A-Za-z0-9_][A-Za-z0-9_ ]{1,18}[A-Za-z0-9_]$/)
+  .transform((value) => value.replace(/^@/, ""))
+  .describe("Exact Roblox username, 3 to 20 characters, case-insensitive, optional @ prefix");
 const collectibleInstanceId = z.string().trim().refine((value) => targets.copyIdOf(value) && !targets.idOf(value),
   "Provide a collectible instance UUID.").transform((value) => value.toLowerCase())
   .describe("Collectible item instance ID (CIIID) as a UUID");
@@ -68,8 +71,9 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     z.strictObject({ uaid: id.optional(), collectibleInstanceId: collectibleInstanceId.optional(), page, limit })
       .refine(({ uaid, collectibleInstanceId }) => Boolean(uaid) !== Boolean(collectibleInstanceId),
         "Provide either uaid or collectibleInstanceId."), copyHistory);
-  register("get_player_inventory", "Look up a Roblox user ID's public Limited inventory on Rolimon's. Returns asset IDs, observed quantities and individual UAIDs, with Rolimon's reported hold status for each copy. No reported hold does not establish that the copy or account can trade. Optionally filter by assetId. Pages are ordered by asset ID and totals apply to the filter. Private, terminated, missing, and unavailable inventories have null totals.",
-    z.strictObject({ userId: id, assetId: id.optional(), page, limit }), getPlayerInventory);
+  register("get_player_inventory", "Look up a public Limited inventory on Rolimon's. Provide either a Roblox user ID or an exact Roblox username, such as the @username shown in a trade screenshot. Username matching ignores case and uses only exact matches. Returns asset IDs, observed quantities and individual UAIDs, with Rolimon's reported hold status for each copy. No reported hold does not establish that the copy or account can trade. Optionally filter by assetId. Pages are ordered by asset ID and totals apply to the filter. Private, terminated, unresolved, and unavailable inventories have null totals.",
+    z.strictObject({ userId: id.optional(), username: username.optional(), assetId: id.optional(), page, limit })
+      .refine(({ userId, username }) => Boolean(userId) !== Boolean(username), "Provide either userId or username."), getPlayerInventory);
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +

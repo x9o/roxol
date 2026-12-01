@@ -4,7 +4,29 @@ import targets from "../../extension/shared/market_targets.js";
 const { request, cached, remember } = market;
 const { idOf } = targets;
 const inventoryCache = new Map();
+const usernameCache = new Map();
 const inventoryId = (value) => typeof value === "string" || typeof value === "number" ? idOf(value) : null;
+
+async function resolveUsername(username) {
+  const url = new URL("https://api.rolimons.com/players/v1/playersearch");
+  url.searchParams.set("searchstring", username);
+  const source = url.href;
+  const { data, status: httpStatus = null } = await request(source).catch(() => ({}));
+  const base = { source, httpStatus, checkedAt: new Date().toISOString() };
+  if (data?.success !== true || !Array.isArray(data.players)) return { ...base, status: "unavailable" };
+
+  const matches = new Map();
+  for (const row of data.players) {
+    if (!Array.isArray(row) || typeof row[1] !== "string" || row[1].toLowerCase() !== username) continue;
+    const userId = inventoryId(row[0]);
+    if (!userId) return { ...base, status: "unavailable" };
+    matches.set(userId, row[1]);
+  }
+  if (!matches.size) return { ...base, status: "not_found" };
+  if (matches.size > 1) return { ...base, status: "ambiguous" };
+  const [[userId, canonicalUsername]] = matches;
+  return { ...base, status: "ok", userId, username: canonicalUsername };
+}
 
 async function readInventory(userId) {
   const source = `https://api.rolimons.com/players/v1/playerassets/${userId}`;
@@ -52,13 +74,23 @@ async function readInventory(userId) {
   return { ...base, status: partial ? "partial" : "ok", holdCoverage, assets };
 }
 
-export async function getPlayerInventory({ userId, assetId, page, limit }) {
-  const { assets, ...snapshot } = await (cached(inventoryCache, userId) ||
-    remember(inventoryCache, userId, readInventory(userId), 100, 120_000));
+export async function getPlayerInventory({ userId, username, assetId, page, limit }) {
+  let usernameLookup;
+  if (username) {
+    const key = username.toLowerCase();
+    usernameLookup = await (cached(usernameCache, key) ||
+      remember(usernameCache, key, resolveUsername(key), 100, 120_000));
+  }
+  const resolvedId = userId ?? usernameLookup?.userId;
+  const { assets, ...snapshot } = resolvedId
+    ? await (cached(inventoryCache, resolvedId) ||
+      remember(inventoryCache, resolvedId, readInventory(resolvedId), 100, 120_000))
+    : { ...usernameLookup, userId: null, profileUrl: null };
   const matches = assetId ? assets?.filter((asset) => asset.assetId === assetId) : assets;
   const offset = (page - 1) * limit;
   return {
     ...snapshot,
+    ...(usernameLookup ? { username: usernameLookup.username ?? username, usernameLookup } : {}),
     accountTradeEligibility: snapshot.status === "terminated" ? "ineligible" : "unknown",
     assetId: assetId ?? null,
     page, limit,

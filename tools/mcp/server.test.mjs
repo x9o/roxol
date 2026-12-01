@@ -204,6 +204,19 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/items/v1/faceassetbundlemap") {
       return Response.json({ face_asset_bundle_map: { "44444": 12345 } });
     }
+    if (url.hostname === "api.rolimons.com" && url.pathname === "/players/v1/playersearch") {
+      assert.equal(init.credentials, "omit");
+      const username = url.searchParams.get("searchstring");
+      if (username === "limitedlookup") return new Response(null, { status: 429 });
+      const players = {
+        fixturetrader: [[9, "FixtureTrader0"], [1, "FixtureTrader"]],
+        "legacy player": [[2, "Legacy Player"]],
+        fixture: [[1, "FixtureTrader"]],
+        duplicate: [[1, "Duplicate"], [2, "duplicate"]],
+      };
+      assert.ok(Object.hasOwn(players, username), `Unexpected username fixture ${username}`);
+      return Response.json({ success: true, players: players[username] });
+    }
     if (url.hostname === "api.rolimons.com" && url.pathname.startsWith("/players/v1/playerassets/")) {
       assert.equal(init.credentials, "omit");
       const playerId = Number(url.pathname.split("/").at(-1));
@@ -414,6 +427,31 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     { uaid: "501", holdStatus: "on_hold" }, { uaid: "502", holdStatus: "unknown" },
   ]);
   assert.equal((await inventory("9")).status, "unavailable");
+
+  const namedInventory = (username, options) => call("get_player_inventory", { username, ...options });
+  const exactUsername = await namedInventory(" @FIXTUREtrader ", { assetId: "25" });
+  assert.equal(exactUsername.status, "ok");
+  assert.equal(exactUsername.userId, "1");
+  assert.equal(exactUsername.username, "FixtureTrader");
+  assert.equal(exactUsername.usernameLookup.status, "ok");
+  assert.deepEqual(exactUsername.assets, secondInventoryPage.assets);
+  assert.equal((await namedInventory("FixtureTrader", { limit: 1, page: 2 })).checkedAt, secondInventoryPage.checkedAt);
+  assert.equal(urls.filter((url) => url === exactUsername.usernameLookup.source).length, 1);
+  assert.equal(urls.filter((url) => url === firstInventoryPage.source).length, 1);
+  assert.equal((await namedInventory("Legacy Player")).status, "private");
+  const inventoryRequests = urls.filter((url) => url.includes("/playerassets/")).length;
+  const partialUsername = await namedInventory("fixture");
+  assert.equal(partialUsername.status, "not_found");
+  assert.equal(partialUsername.userId, null);
+  assert.equal(partialUsername.totalCopies, null);
+  assert.equal((await namedInventory("duplicate")).status, "ambiguous");
+  const failedLookup = await namedInventory("limitedlookup");
+  assert.equal(failedLookup.status, "unavailable");
+  assert.equal(failedLookup.usernameLookup.httpStatus, 429);
+  assert.equal(urls.filter((url) => url.includes("/playerassets/")).length, inventoryRequests);
+  for (const args of [{}, { userId: "1", username: "FixtureTrader" }]) {
+    assert.equal((await client.callTool({ name: "get_player_inventory", arguments: args })).isError, true);
+  }
 
   const discussionQuery = { items: [{ name: biaName, acronym: "BIA" }, { name: "Antlers", aliases: ["Black Antlers"] }], limit: 1 };
   const discussion = await call("search_community_discussions", discussionQuery);
