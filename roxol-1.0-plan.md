@@ -58,6 +58,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
   - [x] Search multiple Discord pages, group matches by exchange, and prefer conversations about offers, time spent moving an item, and declined deals.
   - [x] Include the replied-to and nearby messages, with distinct author counts, match date ranges, and context availability.
+  - [x] In the tool description, weigh recent firsthand reports from both channels, count each trader once, and distinguish confidence in sentiment from confidence in a price move.
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [ ] Retrieve publicly available owners of specified items.
