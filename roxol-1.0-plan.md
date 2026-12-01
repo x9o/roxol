@@ -11,7 +11,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve independent market and proof data concurrently.
 - [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
 - [x] Return comparable overpay (OP) statistics from recent reviewed and indexed proofs on a common current pricing basis.
-- [ ] Include relevant community discussions.
+- [x] Include relevant community discussions in local MCP trade context.
 - [ ] Include UAID risk flags based on ownership patterns and credible reports.
 
 ### `get_market_history`
@@ -49,7 +49,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 ## 2. Add new MCP capabilities
 
-- [ ] Search authorized community feeds by item name, acronym, and alias. Return relevant, timestamped messages grouped by item and deduplicated.
+- [x] Search the five authorized RoUtility and Rolimon's Discord channels in local MCP by item name, acronym, and alias. Return timestamped, deduplicated excerpts grouped by item with message links and per-channel coverage.
+- [ ] Verify live results with a current Discord credential that can read the five channels.
 - [ ] Retrieve publicly accessible inventories with item quantities, UAIDs, and known trading availability.
 - [ ] Retrieve publicly available owners of specified items.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
@@ -100,6 +101,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Test historical pricing against dated evidence in the standalone overpay analysis.
 - [ ] Test historical skill verdicts using only information available at the time of each trade.
 - [ ] Test UAID screening for false positives and gaps in ownership coverage.
+- [x] Test discussion retrieval, alias matching, item grouping, deduplication, and channel access failures with MCP fixtures.
 - [ ] Test interpretation of community sentiment, trading terminology, and item references.
 - [ ] Verify both skills apply the same assessment method.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.

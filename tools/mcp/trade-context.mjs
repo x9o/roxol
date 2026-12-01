@@ -31,6 +31,8 @@ export const tradeContextInput = z.strictObject({
   receive: sideInput.optional().describe("The other player's offer."),
   tradeId: id.optional(),
   proofLimit: z.number().int().min(0).max(10).default(3).describe("Maximum proof posts per distinct item. Zero skips proofs."),
+  discussionLimit: z.number().int().min(0).max(10).default(3)
+    .describe("Maximum Discord discussion posts per distinct item. Zero skips discussion search."),
   ownershipLimit: z.number().int().min(0).max(20).default(0)
     .describe("Maximum ownership observations per known copy. Zero omits history."),
 }).refine(({ give, receive, tradeId }) => tradeId || give?.items.length || receive?.items.length || give?.robux || receive?.robux,
@@ -200,8 +202,8 @@ function sideTotals(entries, items, robux, effectiveRobux) {
     itemRap: rap, itemValue: value, totalRap: withRobux(rap), totalValue: withRobux(value) };
 }
 
-export async function tradeContext(args, reviewed, readLiveProofs, proofOptions) {
-  const { give, receive, tradeId, proofLimit, ownershipLimit } = args;
+export async function tradeContext(args, reviewed, readLiveProofs, proofOptions, readDiscussions) {
+  const { give, receive, tradeId, proofLimit, ownershipLimit, discussionLimit } = args;
   const { sources, ref } = sourceIndex();
   const copyReads = new Map();
   async function lookUpCopy(copy) {
@@ -234,6 +236,19 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
   const proofs = {};
   const proofRecords = new Map();
   const marketStats = itemStatsBatch([...targetsByKey.values()]);
+  const discussion = discussionLimit && readDiscussions ? Promise.all(marketStats).then(async (stats) => {
+    const requests = stats.flatMap(({ rolimons, routility, roblox }, index) => {
+      const acronym = rolimons.data?.acronym ?? routility.data?.acronym;
+      const names = [rolimons.data?.name, roblox.data?.name, routility.data?.name].filter(Boolean);
+      const [name = acronym, ...aliases] = names;
+      return name ? [{ index, name, acronym, aliases }] : [];
+    });
+    if (!requests.length) return null;
+    const { items, ...evidence } = await readDiscussions({ items: requests, limit: discussionLimit });
+    const keys = [...targetsByKey.keys()];
+    return { ...evidence, items: Object.fromEntries(items.map((group, index) => [keys[requests[index].index], group])) };
+  }) : null;
+
   const items = Object.fromEntries(await Promise.all([...targetsByKey].map(async ([key, item], index) => {
     const page = 1;
     const [stats, sales, resale, changes, evidence] = await Promise.all([
@@ -268,6 +283,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
       status: "unavailable", reason: "requires_authorized_roblox_session" }) } : {}),
     give: given, receive: received, nominalWL: { rap: difference("totalRap"), value: difference("totalValue") },
     ...(comparables ? { comparableOverpay: comparables } : {}),
+    ...(discussion ? { communityDiscussions: await discussion } : {}),
     items, ...(proofLimit ? { proofOrigin, proofs } : {}), ...(ownershipLimit ? { ownership } : {}), sources,
   };
 }

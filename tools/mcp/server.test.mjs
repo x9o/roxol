@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { tradeProofs } from "./data.mjs";
 import { createFaceAliases, createNevosProofClient, loadProofs, proofRobux } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
+import { createCommunityDiscussionClient } from "./community-discussions.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { createRoxolServer } from "./server.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
@@ -30,6 +31,14 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const postId = "1450000000000000000";
   const link = `https://discord.com/channels/415246288779608064/535250426061258753/${postId}`;
   const channelId = "535250426061258753";
+  const discussionChannels = [
+    ["1417497445264265348", "1515460098296778964"],
+    ["1417497445264265348", "1517419062504980540"],
+    ["415246288779608064", "495823320596480020"],
+    ["415246288779608064", "442709792839172099"],
+    ["415246288779608064", "430203025659789343"],
+  ];
+  const discussionId = "1460000000000000000";
   const newerId = "1450000001000000000";
   const imageId = "1500000000000000001";
   const partialId = "1500000000000000002";
@@ -106,6 +115,23 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.hostname === "discord.com") {
       const term = url.searchParams.get("content");
       const offset = Number(url.searchParams.get("offset"));
+      const requestedChannel = url.searchParams.get("channel_id");
+      const discussionSource = discussionChannels.find(([, id]) => id === requestedChannel);
+      if (discussionSource) {
+        const [guildId, channel_id] = discussionSource;
+        assert.equal(url.pathname, `/api/v9/guilds/${guildId}/messages/search`);
+        assert.equal(init.headers.Authorization, proofToken);
+        assert.equal(init.redirect, "error");
+        assert.equal(offset, 0);
+        if (discussionSource === discussionChannels[1]) return new Response(null, { status: 403 });
+        const messages = discussionSource === discussionChannels[0] && ["BIA", biaName, "Black Antlers", "SKOTN"].includes(term)
+          ? [
+            [{ id: discussionId, channel_id, hit: true, content: "BIA and SKOTN came up in the Black Antlers price discussion." }],
+            [{ id: newerId, channel_id, hit: true, content: "BIASED results and SKOTNY" }],
+            [{ id: postId, channel_id: channelId, hit: true, content: "BIA in a different channel" }],
+          ] : [];
+        return Response.json({ total_results: messages.length, messages });
+      }
       assert.equal(url.pathname, "/api/v9/guilds/415246288779608064/messages/search");
       assert.equal(url.searchParams.get("channel_id"), channelId);
       assert.equal(init.headers.Authorization, proofToken);
@@ -253,7 +279,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const screenshotOptions = { env: { ROXOL_PROOF_VISION_KEY: "fixture-vision", ROXOL_PROOF_INDEX_DIR: indexDirectory },
     readAliases, readImage: readLiveProofs.readImage };
   const screenshots = await createScreenshotIndex(screenshotOptions);
-  const server = createRoxolServer({ proofs, readLiveProofs, readAliases, screenshots }).listen(0, "127.0.0.1");
+  const readDiscussions = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: proofToken });
+  const server = createRoxolServer({ proofs, readLiveProofs, readAliases, screenshots, readDiscussions }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   const endpoint = new URL(`http://127.0.0.1:${server.address().port}/mcp`);
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
@@ -261,7 +288,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 11);
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   const proofChannelName = "`value-requests` channel in Rolimon's official Discord";
   assert.ok(client.getInstructions().includes(proofChannelName));
@@ -285,10 +312,32 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const call = async (name, args) => {
     const result = await client.callTool({ name, arguments: args });
     assert.equal(result.isError, undefined);
-    if (name === "get_trade_context") assert.deepEqual(result.content, []);
+    if (["get_trade_context", "search_community_discussions"].includes(name)) assert.deepEqual(result.content, []);
     else assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return result.structuredContent;
   };
+
+  const discussionQuery = { items: [{ name: biaName, acronym: "BIA" }, { name: "Antlers", aliases: ["Black Antlers"] }], limit: 1 };
+  const discussion = await call("search_community_discussions", discussionQuery);
+  assert.equal(discussion.status, "ok");
+  assert.equal(discussion.partial, true);
+  assert.ok(discussion.sources[0].searches.some(({ term }) => term === "Black Antlers"));
+  assert.deepEqual(discussion.items.map(({ postIds }) => postIds), [[discussionId], [discussionId]]);
+  assert.deepEqual(Object.keys(discussion.posts), [discussionId]);
+  assert.equal(discussion.posts[discussionId].discordUrl, `https://discord.com/channels/${discussionChannels[0].join("/")}/${discussionId}`);
+  assert.ok(Number.isFinite(Date.parse(discussion.posts[discussionId].postedAt)));
+  assert.equal(discussion.sources[1].httpStatus, 403);
+  assert.equal(discussion.sources.filter(({ status }) => status === "ok").length, 4);
+  const forwardedClient = new Client({ name: "roxol-forwarded-test", version: "1.0.0" });
+  await forwardedClient.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: {
+    headers: { "x-forwarded-for": "192.0.2.1" },
+  } }));
+  t.after(() => forwardedClient.close());
+  const priorRequestCount = urls.length;
+  const forwardedDiscussion = await forwardedClient.callTool({ name: "search_community_discussions", arguments: discussionQuery });
+  assert.deepEqual(forwardedDiscussion.structuredContent.posts, {});
+  assert.equal(forwardedDiscussion.structuredContent.sources[0].reason, "public_mcp_disabled");
+  assert.equal(urls.length, priorRequestCount);
 
   const [search, stats] = await Promise.all([
     call("find_items", { query: "SKOTN" }),
@@ -526,6 +575,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     receive: { items: ["9"], robux: 300 }, tradeId: "123", proofLimit: 2, ownershipLimit: 2,
   });
   const givenKey = `asset:${assetId}`;
+  assert.deepEqual(context.communityDiscussions.items[givenKey].postIds, [discussionId]);
+  const withoutDiscussion = await call("get_trade_context", { give: { items: [assetId] }, proofLimit: 0, discussionLimit: 0 });
+  assert.equal("communityDiscussions" in withoutDiscussion, false);
   assert.deepEqual(Object.keys(context.items), [givenKey, "asset:9"]);
   assert.equal(context.give.totalRap, 20100);
   assert.equal(context.give.totalValue, 24100);

@@ -1,10 +1,8 @@
 const RoxolDiscordProofSearch = (() => {
   const channel = "https://discord.com/channels/415246288779608064/535250426061258753";
-  const [, , guildId, channelId] = new URL(channel).pathname.split("/");
-  const endpoint = `https://discord.com/api/v9/guilds/${guildId}/messages/search`;
+  const channelId = new URL(channel).pathname.split("/")[3];
   const cdnPath = new RegExp(`^/attachments/${channelId}/(\\d{17,20})/[^/]+$`);
   const pageSize = 25;
-  const maxPages = 4;
   const imageTypes = /^image\/(?:png|jpeg|webp|gif)$/i;
 
   function discordAttachmentKey(value) {
@@ -18,16 +16,16 @@ const RoxolDiscordProofSearch = (() => {
     }
   }
 
-  function readHits(groups) {
+  function readHits(groups, sourceChannelId, includeAttachments) {
     return groups.flatMap((group) => {
       if (!Array.isArray(group)) return [];
       const hits = group.length === 1 && group[0]?.hit === undefined ? group : group.filter((row) => row?.hit === true);
       return hits.flatMap((row) => {
-        if (row?.channel_id !== channelId || typeof row.id !== "string" || !/^\d{17,20}$/.test(row.id)) return [];
+        if (row?.channel_id !== sourceChannelId || typeof row.id !== "string" || !/^\d{17,20}$/.test(row.id)) return [];
         const timestamp = typeof row.timestamp === "string" ? Date.parse(row.timestamp) : NaN;
         const postedAt = new Date(Number.isFinite(timestamp) ? timestamp : Number((BigInt(row.id) >> 22n) + 1420070400000n))
           .toISOString();
-        const attachments = (Array.isArray(row.attachments) ? row.attachments : []).flatMap((attachment) => {
+        const attachments = (includeAttachments && Array.isArray(row.attachments) ? row.attachments : []).flatMap((attachment) => {
           const url = attachment?.url;
           const type = attachment?.content_type;
           const key = discordAttachmentKey(url);
@@ -39,14 +37,17 @@ const RoxolDiscordProofSearch = (() => {
     });
   }
 
-  function createDiscordSearch(token, request = fetch) {
+  function createDiscordSearch(token, request = fetch, { source = channel, maxPages = 4,
+    includeAttachments = true, invalidResponse = "invalid_proof_response" } = {}) {
+    const [, , guildId, sourceChannelId] = new URL(source).pathname.split("/");
+    const endpoint = `https://discord.com/api/v9/guilds/${guildId}/messages/search`;
     let retryAt = 0;
 
     async function readPage(term, offset, signal) {
       const unavailable = (reason, httpStatus) => ({ status: "unavailable", reason, httpStatus });
       if (!token) return unavailable("no_discord_token");
       if (retryAt > Date.now()) return unavailable("rate_limited", 429);
-      const query = new URLSearchParams({ channel_id: channelId, content: term, offset: String(offset),
+      const query = new URLSearchParams({ channel_id: sourceChannelId, content: term, offset: String(offset),
         sort_by: "timestamp", sort_order: "desc" });
       let httpStatus;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -68,13 +69,13 @@ const RoxolDiscordProofSearch = (() => {
           }
           const data = await response.json();
           if (!Array.isArray(data?.messages) || !Number.isSafeInteger(data.total_results) || data.total_results < 0) {
-            return unavailable("invalid_proof_response", httpStatus);
+            return unavailable(invalidResponse, httpStatus);
           }
           return { status: "ok", httpStatus, totalHits: data.total_results, groups: data.messages.length,
-            records: readHits(data.messages) };
+            records: readHits(data.messages, sourceChannelId, includeAttachments) };
         } catch (error) {
           return unavailable(signal.aborted || error.name === "TimeoutError" ? "timeout" :
-            error instanceof SyntaxError ? "invalid_proof_response" : "request_failed", httpStatus);
+            error instanceof SyntaxError ? invalidResponse : "request_failed", httpStatus);
         }
       }
     }
@@ -111,7 +112,7 @@ const RoxolDiscordProofSearch = (() => {
       const records = [...posts.values()];
       const successful = searches.some(({ pages }) => pages > 0);
       return {
-        source: channel, status: successful ? "ok" : "unavailable", checkedAt: new Date().toISOString(),
+        source, status: successful ? "ok" : "unavailable", checkedAt: new Date().toISOString(),
         records, searches, partial,
         ...(failure && { reason: failure.reason, httpStatus: failure.httpStatus }),
       };
@@ -121,8 +122,8 @@ const RoxolDiscordProofSearch = (() => {
   const normalized = (text) => String(text ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const clean = (text) => typeof text === "string" ? text.trim().replace(/\s+/g, " ").slice(0, 160) : "";
 
-  function searchTerms(name, acronym) {
-    return [...new Map([acronym, name].map(clean).filter((term) => normalized(term) && !/^(?:op|vs?)$/i.test(term))
+  function searchTerms(name, acronym, ...aliases) {
+    return [...new Map([acronym, name, ...aliases].map(clean).filter((term) => normalized(term) && !/^(?:op|vs?)$/i.test(term))
       .map((term) => [normalized(term), term])).values()];
   }
 
