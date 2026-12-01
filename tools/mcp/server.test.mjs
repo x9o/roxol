@@ -115,6 +115,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         }) }] }] });
     }
     if (url.hostname === "discord.com") {
+      const historySource = discussionChannels.find(([, id]) => url.pathname === `/api/v9/channels/${id}/messages`);
+      if (historySource) {
+        assert.equal(init.headers.Authorization, proofToken);
+        assert.equal(init.redirect, "error");
+        assert.equal(url.searchParams.get("limit"), "7");
+        return Response.json([{ id: url.searchParams.get("around"), channel_id: historySource[1], author: { id: "author" } }]);
+      }
       const term = url.searchParams.get("content");
       const offset = Number(url.searchParams.get("offset"));
       const requestedChannel = url.searchParams.get("channel_id");
@@ -478,12 +485,12 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(recentDiscussion.item.id, biaId);
   assert.equal(recentDiscussion.item.name, biaName);
   assert.equal(recentDiscussion.scope.days, 1);
-  assert.equal(recentDiscussion.scope.limit, 8);
+  assert.equal(recentDiscussion.scope.limit, 10);
   assert.deepEqual(recentDiscussion.items[0].postIds, [discussionId, aliasDiscussionId]);
   assert.deepEqual(recentDiscussion.sources.map(({ channel }) => channel), ["value-discussion"]);
   assert.equal(recentDiscussion.posts[discussionId].discordUrl, discussion.posts[discussionId].discordUrl);
   assert.equal(recentDiscussion.partial, false);
-  const itemDiscussionRequests = urls.slice(beforeItemDiscussion).filter((url) => url.includes("discord.com/api/")).map((url) => new URL(url));
+  const itemDiscussionRequests = urls.slice(beforeItemDiscussion).filter((url) => url.includes("/messages/search")).map((url) => new URL(url));
   assert.deepEqual(itemDiscussionRequests.map((url) => url.searchParams.get("content")), ["BIA", biaName, "Black Iron"]);
   assert.ok(itemDiscussionRequests.every((url) => url.searchParams.get("channel_id") === valueDiscussionChannel[1]));
   const widenedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, days: 30 });
@@ -1025,6 +1032,62 @@ test("community discussions honor a long cooldown across channels in the same gu
     assert.deepEqual(sources.map(({ httpStatus }) => httpStatus), [429, 429]);
   }
   assert.equal(requests.length, 1);
+});
+
+test("standalone discussions page past repeated mentions, rank conversations, and count returned authors", async () => {
+  const channelId = "495823320596480020";
+  const anchorTime = Date.parse("2026-01-20T12:00:00Z");
+  const message = (id, seconds, content, author, reply) => ({
+    id: String(1460000000000000000n + BigInt(id)), channel_id: channelId, content, author: { id: author },
+    timestamp: new Date(anchorTime + seconds * 1000).toISOString(),
+    ...(reply && { message_reference: { channel_id: channelId, message_id: reply.id } }),
+  });
+  const parent = message(100, -5000, "Did you take the downgrade offer?", "trader-b");
+  const rejected = message(101, -4900, "I passed on that CF offer because of the adds.", "trader-a", parent);
+  const neighbors = [message(102, -4910, "The adds are projected.", "trader-a"),
+    message(103, -4890, "Would you accept pure?", "trader-c"), message(104, -4880, "Depends on the overpay.", "trader-b")];
+  const repeated = Array.from({ length: 24 }, (_, i) => message(i, -i, "CF", "trader-a"));
+  const older = Array.from({ length: 9 }, (_, i) => message(30 + i, -7200 - i * 3600, "I got a CF offer", "trader-a"));
+  const olderReply = message(105, -4100, "I prefer CF", "trader-b", parent);
+  const hits = [...repeated, olderReply, rejected, ...older];
+  const offsets = [];
+  const history = [];
+  const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
+    requestIntervalMs: 0,
+    async request(input) {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/search")) {
+        const offset = Number(url.searchParams.get("offset"));
+        offsets.push(offset);
+        return Response.json({ total_results: hits.length, messages: hits.slice(offset, offset + 25).map((row) => [row]) });
+      }
+      const around = url.searchParams.get("around");
+      history.push(around);
+      if (around === rejected.id) return Response.json([neighbors[2], neighbors[1], rejected, neighbors[0]]);
+      if (around === parent.id) return Response.json([parent]);
+      if (around === older[0].id) return new Response(null, { status: 403 });
+      return Response.json(hits.filter((row) => row.id === around));
+    },
+  });
+
+  const result = await client({ items: [{ name: "CF" }], channel: "value-discussion", limit: 10, withContext: true });
+  assert.deepEqual(offsets, [0, 25]);
+  assert.equal(result.conversations.length, 10);
+  assert.deepEqual(result.items[0].postIds, [rejected.id, ...older.map(({ id }) => id)]);
+  assert.equal(result.items[0].hasMore, true);
+  assert.equal(result.partial, true);
+  const [first, unavailable] = result.conversations;
+  assert.equal(first.matchedPosts, 2);
+  assert.equal(first.replyTo.content, parent.content);
+  assert.equal(first.replyToUrl, `${first.match.discordUrl.slice(0, -rejected.id.length)}${parent.id}`);
+  assert.ok(history.includes(parent.id));
+  assert.deepEqual(first.before.map(({ content }) => content), [neighbors[0].content]);
+  assert.deepEqual(first.after.map(({ content }) => content), neighbors.slice(1).map(({ content }) => content));
+  assert.equal(first.contextStatus, "ok");
+  assert.equal(unavailable.contextStatus, "unavailable");
+  assert.deepEqual(unavailable.historyIssue, { reason: "http_error", httpStatus: 403 });
+  assert.deepEqual(result.coverage, { conversationCount: 10, distinctAuthors: 3,
+    dateRange: { from: older.at(-1).timestamp, to: rejected.timestamp } });
 });
 
 test("MCP retries an empty legacy face lookup with its mapped bundle name in Discord", async (t) => {

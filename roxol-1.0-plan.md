@@ -54,8 +54,10 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Enable searches on the configured ChatGPT tunnel endpoint.
 - [x] Pace community searches by Discord server, respect cooldowns, and reuse recent or in-flight searches.
 - [x] Verify live searches in Rolimon's `value-discussion` and `value-contributions`.
-- [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and result-limit filters.
+- [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and conversation-limit filters.
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
+  - [x] Search multiple Discord pages, group matches by exchange, and prefer conversations about offers, time spent moving an item, and declined deals.
+  - [x] Include the replied-to and nearby messages, with distinct author counts, match date ranges, and context availability.
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [ ] Retrieve publicly available owners of specified items.
@@ -110,6 +112,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [ ] Test UAID screening for false positives and gaps in ownership coverage.
 - [x] Test discussion retrieval, alias matching, item grouping, deduplication, and channel access failures with MCP fixtures.
 - [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
+- [x] Test deeper discussion pagination, conversation grouping and ranking, reply and neighbor context, coverage counts, and unavailable history.
 - [ ] Test interpretation of community sentiment, trading terminology, and item references.
 - [ ] Verify both skills apply the same assessment method.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.

@@ -16,15 +16,25 @@ const RoxolDiscordProofSearch = (() => {
     }
   }
 
-  function readHits(groups, sourceChannelId, includeAttachments) {
+  function discussionMessage(row, sourceChannelId) {
+    if (row?.channel_id !== sourceChannelId || typeof row.id !== "string" || !/^\d{17,20}$/.test(row.id)) return null;
+    const timestamp = typeof row.timestamp === "string" ? Date.parse(row.timestamp) : NaN;
+    const postedAt = new Date(Number.isFinite(timestamp) ? timestamp : Number((BigInt(row.id) >> 22n) + 1420070400000n))
+      .toISOString();
+    const reference = row.message_reference;
+    const replyToId = reference?.channel_id === sourceChannelId && /^\d{17,20}$/.test(reference.message_id ?? "")
+      ? reference.message_id : null;
+    return { postId: row.id, postedAt, content: typeof row.content === "string" ? row.content : null,
+      authorId: typeof row.author?.id === "string" ? row.author.id : null, replyToId };
+  }
+
+  function readHits(groups, sourceChannelId, includeAttachments, includeContext) {
     return groups.flatMap((group) => {
       if (!Array.isArray(group)) return [];
       const hits = group.length === 1 && group[0]?.hit === undefined ? group : group.filter((row) => row?.hit === true);
       return hits.flatMap((row) => {
-        if (row?.channel_id !== sourceChannelId || typeof row.id !== "string" || !/^\d{17,20}$/.test(row.id)) return [];
-        const timestamp = typeof row.timestamp === "string" ? Date.parse(row.timestamp) : NaN;
-        const postedAt = new Date(Number.isFinite(timestamp) ? timestamp : Number((BigInt(row.id) >> 22n) + 1420070400000n))
-          .toISOString();
+        const message = discussionMessage(row, sourceChannelId);
+        if (!message) return [];
         const attachments = (includeAttachments && Array.isArray(row.attachments) ? row.attachments : []).flatMap((attachment) => {
           const url = attachment?.url;
           const type = attachment?.content_type;
@@ -32,13 +42,19 @@ const RoxolDiscordProofSearch = (() => {
           return key && (typeof type === "string" ? imageTypes.test(type) : /\.(?:png|jpe?g|webp|gif)$/i.test(key))
             ? [url] : [];
         });
-        return [{ postId: row.id, postedAt, content: typeof row.content === "string" ? row.content : null, attachments }];
+        const { postId, postedAt, content, authorId, replyToId } = message;
+        const post = { postId, postedAt, content, attachments };
+        if (!includeContext) return [post];
+        const nearby = group.filter((neighbor) => neighbor?.id !== postId).map((neighbor) =>
+          discussionMessage(neighbor, sourceChannelId)).filter(Boolean);
+        const reply = discussionMessage(row.referenced_message, sourceChannelId);
+        return [{ ...post, authorId, replyToId, nearby, ...(reply?.postId === replyToId && { reply }) }];
       });
     });
   }
 
   function createDiscordSearch(token, request = fetch, { source = channel, maxPages = 4,
-    includeAttachments = true, invalidResponse = "invalid_proof_response" } = {}) {
+    includeAttachments = true, includeContext = false, invalidResponse = "invalid_proof_response" } = {}) {
     const [, , guildId, sourceChannelId] = new URL(source).pathname.split("/");
     const endpoint = `https://discord.com/api/v9/guilds/${guildId}/messages/search`;
     let retryAt = 0;
@@ -72,7 +88,7 @@ const RoxolDiscordProofSearch = (() => {
             return unavailable(invalidResponse, httpStatus);
           }
           return { status: "ok", httpStatus, totalHits: data.total_results, groups: data.messages.length,
-            records: readHits(data.messages, sourceChannelId, includeAttachments) };
+            records: readHits(data.messages, sourceChannelId, includeAttachments, includeContext) };
         } catch (error) {
           return unavailable(signal.aborted || error.name === "TimeoutError" ? "timeout" :
             error instanceof SyntaxError ? invalidResponse : "request_failed", httpStatus);
@@ -135,7 +151,7 @@ const RoxolDiscordProofSearch = (() => {
     });
   }
 
-  return { channel, discordAttachmentKey, createDiscordSearch, searchTerms, matchingPosts };
+  return { channel, discordAttachmentKey, createDiscordSearch, searchTerms, matchingPosts, discussionMessage };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = RoxolDiscordProofSearch;

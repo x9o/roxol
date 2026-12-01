@@ -3,6 +3,7 @@ import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { findItems } from "./data.mjs";
+import { readConversations } from "./discussion-conversations.mjs";
 
 const { createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
 const discussionNicknameAssets = new Map([["classic fedora", "1029025"]]);
@@ -36,7 +37,7 @@ export const itemDiscussionInput = z.strictObject({
     .describe("Search only this active Discord community. Omit to search all active communities."),
   channel: z.enum([...new Set(activeChannelSources.map(({ channel }) => channel))]).optional()
     .describe("Search only this active Discord channel. Omit to search all active channels in scope."),
-  limit: z.number().int().min(1).max(20).default(8).describe("Maximum posts to return, newest first."),
+  limit: z.number().int().min(1).max(20).default(10).describe("Maximum distinct conversations to return."),
 }).refine(({ community, channel }) =>
   activeChannelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
   "Choose a channel in the selected community.");
@@ -63,7 +64,7 @@ export async function getItemCommunityDiscussion({ query, aliases, days, communi
       acronym: resolved?.acronym,
       aliases: resolved && nicknameAsset ? [query, ...(aliases ?? [])] : aliases,
     }],
-    community, channel, since, limit,
+    community, channel, since, limit, withContext: true,
   });
   return { query, scope, item: resolved ?? null, ...discussion };
 }
@@ -118,20 +119,24 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     search: createDiscordSearch(token, pacedRequest, {
       source: channelInfo.source, maxPages: 1, includeAttachments: false, invalidResponse: "invalid_discussion_response",
     }),
+    searchWithContext: createDiscordSearch(token, pacedRequest, {
+      source: channelInfo.source, maxPages: 4, includeAttachments: false, includeContext: true,
+      invalidResponse: "invalid_discussion_response",
+    }),
     cache: new Map(),
   }));
 
-  return async ({ items, limit, community, channel, since }) => {
+  return async ({ items, limit, community, channel, since, withContext = false }) => {
     const itemTerms = items.map(({ name, acronym, aliases = [] }) => searchTerms(name, acronym, ...aliases));
     const terms = searchTerms(null, null, ...itemTerms.flat());
-    const key = JSON.stringify(terms);
+    const key = JSON.stringify([withContext, terms]);
     const unavailable = !enabled ? "public_mcp_disabled" : !token ? "no_discord_token" :
       !terms.length ? "no_item_search_terms" : null;
     const selected = searches.filter(({ channelInfo }) =>
       (!community || channelInfo.community === community) && (!channel || channelInfo.channel === channel));
-    const results = await Promise.all(selected.map(({ search, cache }) => unavailable
+    const results = await Promise.all(selected.map(({ search, searchWithContext, cache }) => unavailable
       ? { status: "unavailable", reason: unavailable, records: [] }
-      : market.cached(cache, key) || market.remember(cache, key, search(terms), 80,
+      : market.cached(cache, key) || market.remember(cache, key, (withContext ? searchWithContext : search)(terms), 80,
         ({ reason }) => reason ? 5000 : 60_000)));
     const latest = new Map();
     for (const [index, result] of results.entries()) {
@@ -143,6 +148,16 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     }
     const ordered = [...latest.values()].sort((a, b) => b.postedAt.localeCompare(a.postedAt) ||
       b.postId.length - a.postId.length || b.postId.localeCompare(a.postId));
+    const sources = results.map(({ records, ...result }, index) => ({ ...selected[index].channelInfo, ...result }));
+    const status = sources.some(({ status }) => status === "ok") ? "ok" : "unavailable";
+    const partial = sources.some(({ status, partial }) => status !== "ok" || partial);
+    if (withContext) {
+      const matches = matchingPosts(ordered, itemTerms[0]);
+      const { conversations, coverage, posts, hasMore } = await readConversations(matches, limit, sources, pacedRequest, token);
+      return { status, partial: partial || conversations.some(({ contextStatus }) => contextStatus !== "ok"),
+        items: [{ name: items[0].name, postIds: conversations.map(({ matchId }) => matchId), hasMore }],
+        posts, sources, conversations, coverage };
+    }
     const posts = {};
     const groups = items.map(({ name }, index) => {
       const matches = matchingPosts(ordered, itemTerms[index]);
@@ -153,9 +168,6 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
       });
       return { name, postIds, hasMore: matches.length > limit };
     });
-    const sources = results.map(({ records, ...result }, index) => ({ ...selected[index].channelInfo, ...result }));
-    return { status: sources.some(({ status }) => status === "ok") ? "ok" : "unavailable",
-      partial: sources.some(({ status, partial }) => status !== "ok" || partial),
-      items: groups, posts, sources };
+    return { status, partial, items: groups, posts, sources };
   };
 }
