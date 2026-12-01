@@ -67,18 +67,26 @@ async function readDepth(source, collectibleId) {
   };
 }
 
-export async function resellerDepth(item, collectibleId, metadataSource, assignedValue) {
+export async function resellerDepth(item, collectibleId, metadataSource, assignedValue, rap) {
   const source = collectibleId ? `https://apis.roblox.com/marketplace-sales/v1/item/${collectibleId}/resellers`
     : item.kind === "asset" ? `https://economy.roblox.com/v1/assets/${item.id}/resellers` : null;
-  const { prices, ...metadata } = source
-    ? await (cached(cache, source) || remember(cache, source, readDepth(source, collectibleId), 120, 30_000))
+  const depth = source
+    ? cached(cache, source) || remember(cache, source, readDepth(source, collectibleId), 120, 30_000)
     : { status: "unavailable", source: metadataSource, reason: "missing_collectible_id",
       checkedAt: null, pagesFetched: 0, prices: [] };
+  const [{ prices, ...metadata }, currentRap] = await Promise.all([depth, rap]);
+  const complete = metadata.status === "ok";
+  const countBelow = (benchmark) => complete && benchmark > 0
+    ? prices.findLastIndex((price) => price < benchmark) + 1 : null;
+  const lowestAskVs = (benchmark) => prices.length && benchmark > 0
+    ? 100 * (prices[0] - benchmark) / benchmark : null;
   return {
     ...metadata,
     listings: prices.slice(0, listingLimit).map((price) => ({ price })),
-    totalActiveListings: metadata.status === "ok" ? prices.length : null,
-    listingsBelowValue: metadata.status === "ok" && assignedValue > 0
-      ? prices.findLastIndex((price) => price < assignedValue) + 1 : null,
+    totalActiveListings: complete ? prices.length : null,
+    listingsBelowValue: countBelow(assignedValue),
+    listingsBelowRap: countBelow(currentRap),
+    lowestAskVsValuePercent: lowestAskVs(assignedValue),
+    lowestAskVsRapPercent: lowestAskVs(currentRap),
   };
 }

@@ -183,7 +183,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
           nextPageCursor: resellerCursor,
         });
         assert.equal(cursor, resellerCursor);
-        return Response.json({ data: [resellerRow(0, 11970), resellerRow(100, 11969), resellerRow(101, 15000)],
+        return Response.json({ data: [resellerRow(0, 11970), resellerRow(100, 9900), resellerRow(101, 10000)],
           nextPageCursor: null });
       }
       if (url.pathname.includes(biaCollectibleId)) return cursor ? new Response(null, { status: 429 })
@@ -302,31 +302,38 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.ok(Date.parse(depth.checkedAt) > 0);
   assert.deepEqual(depth, {
     source: `https://apis.roblox.com/marketplace-sales/v1/item/${collectibleInstanceId}/resellers`,
-    status: "ok", checkedAt: depth.checkedAt, pagesFetched: 2, totalActiveListings: 102, listingsBelowValue: 31,
-    listings: Array.from({ length: 20 }, (_, index) => ({ price: 11969 + index })),
+    status: "ok", checkedAt: depth.checkedAt, pagesFetched: 2, totalActiveListings: 102,
+    listingsBelowValue: 32, listingsBelowRap: 1, lowestAskVsValuePercent: -17.5, lowestAskVsRapPercent: -1,
+    listings: [9900, 10000, ...Array.from({ length: 18 }, (_, index) => 11970 + index)].map((price) => ({ price })),
   });
   assert.deepEqual(await call("get_item_stats", { id: assetId }), stats);
   assert.equal(urls.filter((url) => url.startsWith(depth.source)).length, 2);
-  const [partialStats, bundleStats, unvaluedStats, unknownStats] = await Promise.all([
-    call("get_item_stats", { id: biaId }),
+  const [partialContext, bundleStats, unvaluedStats, unknownStats] = await Promise.all([
+    call("get_trade_context", { give: { items: [biaId] }, proofLimit: 0 }),
     call("get_item_stats", { id: "12345", kind: "bundle" }),
     call("get_item_stats", { id: "9" }),
     call("get_item_stats", { id: "777" }),
   ]);
-  const partialDepth = partialStats.robloxResellerDepth;
+  const partialDepth = partialContext.items[`asset:${biaId}`].robloxResellerDepth;
   assert.equal(partialDepth.status, "partial");
   assert.equal(partialDepth.httpStatus, 429);
   assert.ok(Date.parse(partialDepth.checkedAt) > 0);
   assert.deepEqual(partialDepth.listings, [{ price: 10900 }]);
   assert.equal(partialDepth.totalActiveListings, null);
   assert.equal(partialDepth.listingsBelowValue, null);
+  assert.equal(partialDepth.listingsBelowRap, null);
+  assert.equal(partialDepth.lowestAskVsRapPercent, 9);
+  assert.deepEqual((await call("get_item_stats", { id: biaId })).robloxResellerDepth, partialDepth);
   const bundleDepth = bundleStats.robloxResellerDepth;
   assert.ok(bundleDepth.source.includes(bundleCollectibleId));
   assert.equal(bundleDepth.totalActiveListings, 0);
   assert.equal(bundleDepth.listingsBelowValue, 0);
+  assert.equal(bundleDepth.listingsBelowRap, 0);
+  assert.equal(bundleDepth.lowestAskVsRapPercent, null);
   assert.deepEqual(bundleDepth.listings, []);
   assert.equal(unvaluedStats.robloxResellerDepth.totalActiveListings, 1);
   assert.equal(unvaluedStats.robloxResellerDepth.listingsBelowValue, null);
+  assert.equal(unvaluedStats.robloxResellerDepth.lowestAskVsValuePercent, null);
   assert.equal(unknownStats.robloxResellerDepth.status, "unavailable");
   assert.equal(unknownStats.robloxResellerDepth.checkedAt, null);
   assert.equal(unknownStats.robloxResellerDepth.totalActiveListings, null);
@@ -521,6 +528,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(context.receive.totalValue, 22210);
   assert.deepEqual(context.nominalWL, { rap: 2110, value: -1890 });
   assert.equal(context.items["asset:9"].valueBasis, "rap");
+  assert.deepEqual(context.items[givenKey].robloxResellerDepth, depth);
+  assert.deepEqual(context.items["asset:9"].robloxResellerDepth, unvaluedStats.robloxResellerDepth);
+  assert.equal(urls.filter((url) => url.startsWith(depth.source)).length, 2);
   assert.equal(context.items[givenKey].sales.records[0].price, 12345);
   assert.equal(context.items[givenKey].robloxResale.records[0].volume, 4);
   assert.equal(context.sources[context.items[givenKey].sources.rolimonsDailySales].httpStatus, 403);
@@ -556,6 +566,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(mismatch.ownership, {});
   assert.equal(mismatch.receive.totalRap, null);
   assert.equal(mismatch.nominalWL.value, null);
+  assert.equal(mismatch.items["asset:777"].robloxResellerDepth.status, "unavailable");
+  assert.equal(mismatch.items["asset:777"].robloxResellerDepth.lowestAskVsRapPercent, null);
 
   const onlyTradeId = await call("get_trade_context", { tradeId: "123" });
   assert.equal(onlyTradeId.give, null);

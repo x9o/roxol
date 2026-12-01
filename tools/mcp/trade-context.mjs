@@ -238,6 +238,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions)
     ]);
     return [key, {
       ...itemSnapshot(stats, resale, ref),
+      robloxResellerDepth: stats.robloxResellerDepth,
       sales: marketSample(sales, ref),
       robloxResale: marketSample(resale, ref),
       valueChanges: marketSample(changes, ref),

@@ -58,16 +58,19 @@ export async function findItems({ query, limit, kind, exact = false }) {
   };
 }
 
-async function itemStats(item, detail, includeResellerDepth = false) {
+async function itemStats(item, detail) {
   const feedRequest = market.readItemFeed();
+  const utilityRequest = item.kind === "asset" ? readUtility() : null;
   const bestListing = market.readBestListing(item);
-  const depth = includeResellerDepth && Promise.all([bestListing, detail, feedRequest]).then(([listing, native, feed]) => {
+  const depth = Promise.all([bestListing, detail, feedRequest]).then(([listing, native, feed]) => {
     const id = copyIdOf(listing.collectibleId ?? native?.collectibleId);
-    return resellerDepth(item, id && !idOf(id) ? id : null, listing.source ?? catalog, feed?.get(keyOf(item))?.value);
+    const row = feed?.get(keyOf(item));
+    const rap = row?.rap ?? native?.rap ?? market.readResale(item).then(async (resale) =>
+      resale.rap ?? (await utilityRequest)?.items?.get(item.id)?.rap);
+    return resellerDepth(item, id && !idOf(id) ? id : null, listing.source ?? catalog, row?.value, rap);
   });
   const [feed, utility, native, listing, dailySales, resellerSnapshot] = await Promise.all([
-    feedRequest, item.kind === "asset" ? readUtility() : null,
-    detail, bestListing, market.readDailySales(item), depth,
+    feedRequest, utilityRequest, detail, bestListing, market.readDailySales(item), depth,
   ]);
   const row = feed?.get(keyOf(item));
   const utilityRow = utility?.items?.get(item.id);
@@ -93,12 +96,12 @@ async function itemStats(item, detail, includeResellerDepth = false) {
       ? unavailable(listing.source ?? (item.kind === "bundle" ? `https://catalog.roblox.com/v1/bundles/${item.id}/details`
         : `https://economy.roblox.com/v2/assets/${item.id}/details`), listing.httpStatus)
       : { ...observed(listing.source, listing.checkedAt), price: listing.price },
-    ...(resellerSnapshot ? { robloxResellerDepth: resellerSnapshot } : {}),
+    robloxResellerDepth: resellerSnapshot,
   };
 }
 
 export function getItemStats(item) {
-  return itemStats(item, market.readDetails([item]).then(([row]) => row), true);
+  return itemStatsBatch([item])[0];
 }
 
 export function itemStatsBatch(items) {
