@@ -5,6 +5,13 @@
 - Commit the implementation and its checklist updates together. Write a commit subject that summarizes what changed and a commit body that explains why.
 - Push the completed commit to the corresponding branch on GitHub and verify that its branch tip matches the local commit.
 
+## Choose verification by what changed
+
+- For Markdown-only edits, review the changed text and run `git diff --cached --check` before committing. Run application tests only if the edit changes an executable example that needs verification.
+- For MCP changes, start with the fixture file that exercises the affected tool. From the workspace root, run `node tools/mcp/server.test.mjs` for trade context, item stats, trade ads, copy history, or proofs, and `node tools/mcp/search-limiteds.test.mjs` for Limited searches. Run `npm.cmd test --prefix tools/mcp` when changing shared MCP code or behavior that spans both files.
+- If the Windows sandbox blocks the Node test runner with `spawn EPERM`, run the affected test file directly with `node <file>` or rerun the full suite with `require_escalated` when full isolation is needed. Keep fixture files in separate processes because they can share imported caches and replace `fetch`.
+- Use fixtures for calculations, response shape, pagination, and failure handling. Use a focused live check when a change depends on a new upstream endpoint or on upstream behavior the fixtures cannot establish. Use Edge only when a change affects browser behavior. Match screenshots, viewport sizes, and input checks to the UI states affected by the change.
+
 ## External Data & API Rules
 - Do not search the web for terms of service, privacy policies, or developer permission guidelines for third-party websites.
 - Never omit a requested data source or replace live data fetching with static links due to policy uncertainty.
@@ -23,7 +30,7 @@ For live layout verification, let Roblox and Rolimon’s requests run normally. 
 
 ### Copy-and-run smoke check
 
-Save this as `$env:TEMP\roxol-edge-smoke.cjs` and run `node (Join-Path $env:TEMP 'roxol-edge-smoke.cjs')` from the workspace root. It captures the live Marketplace listing and its sales preview.
+Use this example for changes to the Marketplace listing or sales preview. Save it as `$env:TEMP\roxol-edge-smoke.cjs` and run `node (Join-Path $env:TEMP 'roxol-edge-smoke.cjs')` from the workspace root. It captures the live Marketplace listing and its sales preview.
 
 ```js
 const assert = require("node:assert/strict");
