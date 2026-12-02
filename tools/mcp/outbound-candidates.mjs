@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { tradeRobuxAfterFee } from "./proofs.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/);
 const maxAmount = Math.floor(Number.MAX_SAFE_INTEGER / 8);
 const overpayAmount = z.number().int().min(-maxAmount).max(maxAmount);
+const grossRobux = z.number().int().min(0).max(1_000_000_000).default(0);
 const inventory = z.array(z.object({
   assetId: id,
   copies: z.array(z.object({
@@ -17,12 +19,22 @@ export const outboundCandidatesInput = z.strictObject({
   partnerAssets: inventory,
   pricesByAssetId: z.record(id, z.number().int().min(1).max(maxAmount))
     .describe("Positive item prices in Robux on one consistent basis."),
+  rapByAssetId: z.record(id, z.number().int().min(0).max(maxAmount)).optional()
+    .describe("Current RAP by asset for estimating the Robux cap on sides that add Robux."),
   targetAssetId: id.optional(),
+  receiveAssetIds: z.array(id).min(1).max(4).optional()
+    .describe("Exact partner item basket, including the target when supplied. Repeat IDs for extra copies."),
+  giveRobux: grossRobux.describe("Fixed gross Robux you offer."),
+  receiveRobux: grossRobux.describe("Fixed gross Robux you request from the partner."),
   minOverpay: overpayAmount.default(0),
   maxOverpay: overpayAmount,
   limit: z.number().int().min(1).max(50).default(10),
 }).refine(({ minOverpay, maxOverpay }) => minOverpay <= maxOverpay,
-  "Minimum overpay must be at most maximum overpay.");
+  "Minimum overpay must be at most maximum overpay.")
+  .refine(({ targetAssetId, receiveAssetIds }) => !targetAssetId || !receiveAssetIds || receiveAssetIds.includes(targetAssetId),
+    "The exact partner basket must contain the target asset.")
+  .refine(({ giveRobux, receiveRobux, rapByAssetId }) => !(giveRobux || receiveRobux) || Boolean(rapByAssetId),
+    "Provide current RAP by asset when adding Robux to either side.");
 
 function pricedAssets(assets, prices, inconsistentUaids, unpricedAssetIds) {
   const available = new Map();
@@ -45,8 +57,35 @@ function pricedAssets(assets, prices, inconsistentUaids, unpricedAssetIds) {
   return [...available.values()].sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
 }
 
-export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAssetId, targetAssetId,
-  minOverpay, maxOverpay, limit }) {
+function partnerBaskets(assets, receiveAssetIds, unfilledRequestedAssetIds) {
+  if (!receiveAssetIds) {
+    return assets.map(({ id, price, copies: [{ uaid, holdStatus }] }) => ({
+      items: [{ id, uaid }], total: price, unknownHoldUaids: holdStatus === "unknown" ? [uaid] : [],
+    }));
+  }
+  const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const quantities = new Map();
+  const items = [];
+  const unknownHoldUaids = [];
+  let total = 0;
+  for (const id of receiveAssetIds) {
+    const index = quantities.get(id) ?? 0;
+    quantities.set(id, index + 1);
+    const asset = byId.get(id);
+    const copy = asset?.copies[index];
+    if (!copy) {
+      unfilledRequestedAssetIds.add(id);
+      continue;
+    }
+    items.push({ id, uaid: copy.uaid });
+    if (copy.holdStatus === "unknown") unknownHoldUaids.push(copy.uaid);
+    total += asset.price;
+  }
+  return unfilledRequestedAssetIds.size ? [] : [{ items, total, unknownHoldUaids }];
+}
+
+export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAssetId, rapByAssetId,
+  targetAssetId, receiveAssetIds, giveRobux = 0, receiveRobux = 0, minOverpay, maxOverpay, limit }) {
   const seen = new Set();
   const inconsistentUaids = new Set();
   for (const { copies } of [...myAssets, ...partnerAssets]) {
@@ -56,14 +95,42 @@ export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAsset
     }
   }
   const unpricedAssetIds = new Set();
+  const missingRapAssetIds = new Set();
+  const unfilledRequestedAssetIds = new Set();
+  let robuxCapFiltered = false;
+  function fitsRobuxCap(items, afterFee) {
+    if (!afterFee) return true;
+    let totalRap = 0;
+    let missingRap = false;
+    for (const { id } of items) {
+      const rap = rapByAssetId?.[id];
+      if (rap === undefined) {
+        missingRapAssetIds.add(id);
+        missingRap = true;
+      } else {
+        totalRap += rap;
+      }
+    }
+    if (missingRap) return false;
+    if (afterFee * 2 <= totalRap) return true;
+    robuxCapFiltered = true;
+    return false;
+  }
+
+  const giveAfterFee = tradeRobuxAfterFee(giveRobux);
+  const receiveAfterFee = tradeRobuxAfterFee(receiveRobux);
+  const robuxDifference = giveRobux - receiveAfterFee;
   const giveAssets = pricedAssets(myAssets, pricesByAssetId, inconsistentUaids, unpricedAssetIds);
-  const targets = pricedAssets(partnerAssets.filter(({ assetId }) => !targetAssetId || assetId === targetAssetId),
+  const requested = new Set(receiveAssetIds ?? (targetAssetId ? [targetAssetId] : []));
+  const targets = pricedAssets(partnerAssets.filter(({ assetId }) => !requested.size || requested.has(assetId)),
     pricesByAssetId, inconsistentUaids, unpricedAssetIds);
+  const receiveBaskets = partnerBaskets(targets, receiveAssetIds, unfilledRequestedAssetIds)
+    .filter(({ items }) => fitsRobuxCap(items, receiveAfterFee));
   const giveBaskets = [];
   let searchTruncated = false;
-  if (targets.length) {
-    const lowestTotal = targets[0].price + minOverpay;
-    const highestTotal = targets.at(-1).price + maxOverpay;
+  if (receiveBaskets.length) {
+    const lowestTotal = receiveBaskets[0].total + minOverpay - robuxDifference;
+    const highestTotal = receiveBaskets.at(-1).total + maxOverpay - robuxDifference;
     let checked = 0;
     function collect(start, copiesUsed, total, items, unknownHoldUaids) {
       for (let index = start; index < giveAssets.length; index++) {
@@ -83,7 +150,7 @@ export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAsset
           const { uaid, holdStatus } = copies[count - 1];
           nextItems.push({ id, uaid });
           if (holdStatus === "unknown") nextUnknown.push(uaid);
-          if (nextTotal >= lowestTotal) {
+          if (nextTotal >= lowestTotal && fitsRobuxCap(nextItems, giveAfterFee)) {
             giveBaskets.push({ total: nextTotal, items: [...nextItems], unknownHoldUaids: [...nextUnknown] });
           }
           if (copiesUsed + count < 4) {
@@ -100,16 +167,18 @@ export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAsset
     a.items.length - b.items.length);
   const candidates = [];
   let start = 0;
-  for (const { id, price, copies: [{ uaid, holdStatus }] } of targets) {
-    while (start < giveBaskets.length && giveBaskets[start].total < price + minOverpay) start++;
+  for (const receive of receiveBaskets) {
+    while (start < giveBaskets.length && giveBaskets[start].total < receive.total + minOverpay - robuxDifference) start++;
     if (start === giveBaskets.length) break;
     for (const basket of giveBaskets.slice(start, start + limit)) {
-      const overpay = basket.total - price;
+      const giveTotal = basket.total + giveRobux;
+      const receiveTotal = receive.total + receiveAfterFee;
+      const overpay = giveTotal - receiveTotal;
       if (overpay > maxOverpay) break;
       candidates.push({
-        give: { items: basket.items, robux: 0 }, receive: { items: [{ id, uaid }], robux: 0 },
-        giveTotal: basket.total, receiveTotal: price, overpay,
-        unknownHoldUaids: holdStatus === "unknown" ? [...basket.unknownHoldUaids, uaid] : basket.unknownHoldUaids,
+        give: { items: basket.items, robux: giveRobux }, receive: { items: receive.items, robux: receiveRobux },
+        giveTotal, receiveTotal, overpay,
+        unknownHoldUaids: [...basket.unknownHoldUaids, ...receive.unknownHoldUaids],
       });
     }
     candidates.sort((a, b) => a.overpay - b.overpay || a.unknownHoldUaids.length - b.unknownHoldUaids.length ||
@@ -117,5 +186,7 @@ export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAsset
     if (candidates.length > limit) candidates.length = limit;
   }
   return { candidates, searchTruncated,
-    unpricedAssetIds: [...unpricedAssetIds], inconsistentUaids: [...inconsistentUaids] };
+    unpricedAssetIds: [...unpricedAssetIds], inconsistentUaids: [...inconsistentUaids],
+    ...(receiveAssetIds ? { unfilledRequestedAssetIds: [...unfilledRequestedAssetIds] } : {}),
+    ...(giveRobux || receiveRobux ? { missingRapAssetIds: [...missingRapAssetIds], robuxCapFiltered } : {}) };
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { copyHistory, findItems, history, itemStatsBatch, sourceIndex, tradeProofs } from "./data.mjs";
 import { getItemProfile } from "./item-profile.mjs";
-import { proofOrigin } from "./proofs.mjs";
+import { proofOrigin, tradeRobuxAfterFee } from "./proofs.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
 import { buildCopyRisk, canCheckReports, ownershipSampleLimit, readCopyReports } from "./copy-risk.mjs";
 import market from "../../extension/background/public-market.js";
@@ -278,7 +278,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
   const haveOffers = Boolean(give && receive);
   const givenCount = give?.items.length ?? 0;
   const given = give ? sideTotals(entries.slice(0, givenCount), items, give.robux, give.robux) : null;
-  const received = receive ? sideTotals(entries.slice(givenCount), items, receive.robux, Math.round(receive.robux * 0.7)) : null;
+  const received = receive ? sideTotals(entries.slice(givenCount), items, receive.robux, tradeRobuxAfterFee(receive.robux)) : null;
   const difference = (field) => haveOffers && given[field] != null && received[field] != null
     ? received[field] - given[field] : null;
   const comparables = proofLimit && haveOffers ? await comparableOverpay({

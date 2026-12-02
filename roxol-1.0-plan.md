@@ -64,9 +64,9 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [x] Retrieve publicly available owners of specified Limited assets and mapped face bundles with paginated RoUtility copy records and visibility counts.
-- [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
+- [x] Compare inventories and calculate item combinations within supported Roblox trade constraints for manual review.
   - [x] Build item-only candidates from two supplied inventories and one consistent price basis, with one requested copy and up to four offered copies. Exclude reported holds and flag unknown holds, inconsistent UAIDs, missing prices, and truncated searches.
-  - [ ] Support requested baskets with adds and offers that include Robux.
+  - [x] Support exact requested baskets of up to four copies and fixed gross Robux on either side. Apply the fee to incoming Robux and estimate the cap from RAP on each paying side.
 - [x] Expose the first shared item profile as an MCP tool for both skills.
 
 ## 3. Build the shared item-assessment system
@@ -132,7 +132,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 
 1. Generate candidate offers.
    - [x] Add `build_outbound_candidates` for item-only offers with one requested copy, an optional target asset, and a bounded overpay range.
-   - [ ] Support requested baskets with adds and Robux terms.
+   - [x] Support requested baskets with adds and fixed Robux terms. Update the installable outbound skill and verify both features with MCP fixtures.
 2. Find counterparties and inventory matches.
    - [x] Add `find_outbound_partners` for exact partner lookup and target-first discovery using public owner lists, inventories, and recent ads from both trade-ad providers.
    - [x] Prioritize observed copies and explicit ad requests covered by the user's inventory. Expose lookup limits, inventory status, and source coverage.

@@ -722,6 +722,67 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(multiCopy.candidates.map(({ give }) => give.items.map(({ uaid }) => uaid)), [["801", "802", "803", "804"]]);
   assert.equal((await client.callTool({ name: outboundTool, arguments: { ...outboundInput, minOverpay: 13 } })).isError, true);
 
+  const receiveWithAdds = {
+    myAssets: [{ assetId: "25", copies }],
+    partnerAssets: [
+      { assetId: "27", copies: [{ uaid: "710", holdStatus: "no_reported_hold" }] },
+      { assetId: "28", copies: [{ uaid: "711", holdStatus: "on_hold" }, { uaid: "712" },
+        { uaid: "713", holdStatus: "no_reported_hold" }] },
+    ],
+    targetAssetId: "27", receiveAssetIds: ["27", "28", "28"],
+    pricesByAssetId: { 25: 120, 27: 150, 28: 40 },
+    rapByAssetId: { 25: 64, 27: 40, 28: 12 },
+    giveRobux: 45, receiveRobux: 45, minOverpay: 23, maxOverpay: 23,
+  };
+  const withAdds = await call(outboundTool, receiveWithAdds);
+  assert.deepEqual(withAdds.candidates, [{
+    give: { items: [{ id: "25", uaid: "801" }, { id: "25", uaid: "802" }], robux: 45 },
+    receive: { items: [{ id: "27", uaid: "710" }, { id: "28", uaid: "713" }, { id: "28", uaid: "712" }], robux: 45 },
+    giveTotal: 285, receiveTotal: 262, overpay: 23, unknownHoldUaids: ["712"],
+  }]);
+  assert.equal(withAdds.robuxCapFiltered, false);
+  assert.deepEqual(withAdds.unfilledRequestedAssetIds, []);
+  const { give: giveWithRobux, receive: receiveWithRobux } = withAdds.candidates[0];
+  const contextWithRobux = await call("get_trade_context", {
+    give: { ...giveWithRobux, items: [] }, receive: { ...receiveWithRobux, items: [] },
+    proofLimit: 0, discussionLimit: 0,
+  });
+  assert.equal(contextWithRobux.receive.effectiveRobux, 32);
+  assert.equal(contextWithRobux.nominalWL.value, -13);
+
+  const outgoingOnly = await call(outboundTool, {
+    ...receiveWithAdds, receiveRobux: 0, rapByAssetId: { 25: 32 }, minOverpay: 55, maxOverpay: 55,
+  });
+  assert.deepEqual(outgoingOnly.missingRapAssetIds, []);
+  assert.equal(outgoingOnly.candidates[0].overpay, 55);
+  const incomingOnly = await call(outboundTool, {
+    ...receiveWithAdds, giveRobux: 0, rapByAssetId: { 27: 64, 28: 0 }, minOverpay: -22, maxOverpay: -22,
+  });
+  assert.deepEqual(incomingOnly.missingRapAssetIds, []);
+  assert.equal(incomingOnly.candidates[0].overpay, -22);
+
+  const partnerCap = await call(outboundTool, { ...receiveWithAdds, rapByAssetId: { 25: 64, 27: 39, 28: 12 } });
+  assert.equal(partnerCap.robuxCapFiltered, true);
+  assert.deepEqual(partnerCap.candidates, []);
+  const userCap = await call(outboundTool, { ...receiveWithAdds, rapByAssetId: { 25: 31, 27: 40, 28: 12 } });
+  assert.equal(userCap.robuxCapFiltered, true);
+  assert.deepEqual(userCap.candidates, []);
+  const missingRap = await call(outboundTool, { ...receiveWithAdds, rapByAssetId: { 25: 64, 27: 40 } });
+  assert.deepEqual(missingRap.candidates, []);
+  assert.deepEqual(missingRap.missingRapAssetIds, ["28"]);
+  const missingAdd = await call(outboundTool, { ...receiveWithAdds, receiveAssetIds: ["27", "28", "28", "28"] });
+  assert.deepEqual(missingAdd.candidates, []);
+  assert.deepEqual(missingAdd.unfilledRequestedAssetIds, ["28"]);
+  const addedWithoutRobux = await call(outboundTool, {
+    ...receiveWithAdds, giveRobux: 0, receiveRobux: 0, rapByAssetId: undefined, minOverpay: 10,
+  });
+  assert.equal(addedWithoutRobux.candidates.length, 1);
+  assert.equal(addedWithoutRobux.candidates[0].overpay, 10);
+  for (const options of [{ receiveAssetIds: ["28"] }, { receiveAssetIds: ["27", "28", "28", "28", "28"] },
+    { rapByAssetId: undefined }, { giveRobux: -1 }, { receiveRobux: 1.5 }]) {
+    assert.equal((await client.callTool({ name: outboundTool, arguments: { ...receiveWithAdds, ...options } })).isError, true);
+  }
+
   const largeInventory = Array.from({ length: 45 }, (_, index) => ({ assetId: String(100 + index),
     copies: [{ uaid: String(1000 + index), holdStatus: "no_reported_hold" }] }));
   const truncated = await call(outboundTool, { ...outboundInput, myAssets: largeInventory, targetAssetId: "27", limit: 2,
