@@ -232,6 +232,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         offering_robux: 200, looking_robux: 0, offering_value: 1,
       };
       if (offered === "8765") return Response.json({ page, total: 10_000, ads: [{ ...sample, roblox_id: null }] });
+      if (offered === "8767") {
+        if (page > 0) throw new DOMException("Fixture page request timed out", "TimeoutError");
+        return Response.json({ page, total: 25, ads: [{ ...sample, offering: [{ asset_id: "8767" }] }] });
+      }
       if (offered === "8766") {
         const ads = [
           { ...sample, id: "repeated", looking_for: [{ asset_id: "9" }, { asset_id: "9" }] },
@@ -1137,6 +1141,11 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(limited.sources.routility.pagesFetched, 10);
   assert.equal(limited.total, 1);
   assert.equal(limited.records[0].tradeUrl, null);
+  const timedOut = await ads({ offeredItems: ["8767"] });
+  assert.equal(timedOut.partial, true);
+  assert.equal(timedOut.sources.routility.reason, "timeout");
+  assert.equal(timedOut.sources.routility.pagesFetched, 1);
+  assert.deepEqual(timedOut.records.map(({ adId }) => adId), ["5"]);
   assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
   assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
   assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);

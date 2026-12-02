@@ -162,6 +162,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Verify both skills use the shared item profile and apply the same assessment guide.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
 - [x] Use an optional local MCP proxy pool for Rolimon's and RoUtility. Keep the credentialed list in the ignored `tools/mcp/proxies.txt`. Reuse the working route and honor provider cooldowns when failing over.
+- [x] Let RoUtility trade-ad scans use the per-request timeout for each page and preserve completed pages when a request times out.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
 ## Development order

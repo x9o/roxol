@@ -52,7 +52,6 @@ export async function readRoUtilityAds({ offeredIds, requestedIds, direction, ol
   if (requestedIds.length) url.searchParams.set("want_items", requestedIds[0]);
   if (direction) url.searchParams.set("want_tags", direction);
   const ads = new Map();
-  const signal = AbortSignal.timeout(8000);
   let pagesFetched = 0;
   let skippedAds = 0;
   let providerTotal = null;
@@ -60,12 +59,19 @@ export async function readRoUtilityAds({ offeredIds, requestedIds, direction, ol
   let httpStatus;
   for (let page = 0; page < maxPages; page++) {
     url.searchParams.set("page", String(page));
-    const response = await market.request(url.href, { signal }).catch(() => null);
+    // Each page uses the shared market client's own request timeout.
+    let response;
+    try {
+      response = await market.request(url.href);
+    } catch (error) {
+      reason = error?.name === "TimeoutError" ? "timeout" : "request_failed";
+      break;
+    }
     const data = response?.data;
-    if (response?.status !== 200 || !Array.isArray(data?.ads) ||
+    if (response.status !== 200 || !Array.isArray(data?.ads) ||
         !Number.isSafeInteger(data.total) || data.total < 0 || data.page !== page) {
-      reason = signal.aborted ? "timeout" : response?.status === 200 ? "invalid_response" : "request_failed";
-      httpStatus = response?.status;
+      reason = response.status === 200 ? "invalid_response" : "request_failed";
+      httpStatus = response.status;
       break;
     }
     pagesFetched++;
