@@ -103,6 +103,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 
 - [x] Start with one trade-context call for both baskets and request ownership history when copy identifiers are available.
 - [x] Lead with W, L, or Fair. Reserve Fair for genuinely balanced trades and report net fee-adjusted OP or lowball, decisive reasoning, and supporting proofs.
+- [x] Rank inbound evidence and prioritize trade demand and net Value when comparable completed trades are sparse, stale, or biased. Update the installable ZIP.
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
   - [x] Evaluate RAP-only downgrades using trade-side evidence for swap demand and Marketplace sales for resale liquidity and RAP reliability. Keep nominal premiums distinct from evidence that the terms compensate for a downgrade.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.

@@ -24,6 +24,20 @@ description: Assess Roblox Limiteds trades with the Roxol MCP connector. Use whe
 - When copy IDs are supplied, check identity and `copyRisk` on the basket entries. Distinguish an exact active Rotility report from a disputed one, and disclose material gaps in either report screening or ownership observations. Describe the market verdict separately and say how copy risk affects the decision. A current registry result establishes the reported status at retrieval. Use it in a historical verdict only when separate evidence establishes the report and its status at the trade time.
 - Make targeted follow-ups only when they can resolve a material uncertainty. Stop when the evidence supports the conclusion or further available results are unlikely to change it. If the connector is unavailable, explain what can be established from the record and identify the missing evidence.
 
+## Rank the evidence for inbound trades
+
+Use this order for a typical inbound trade when the user's goal is to keep trading. Let their stated goal and the quality of the evidence determine which factor drives the verdict.
+
+| Rank | Factor | What the skill values most |
+|---:|---|---|
+| **1** | **Comparable completed trades** | What traders actually accepted for the same main item, in the same direction, with similar baskets. Use those deals to judge whether your fee-adjusted overpay is enough. |
+| **2** | **Trade demand of the main pieces** | How readily you can trade what you receive. Use comparable swaps, provider demand ratings, and recent firsthand reports of offers or difficulty moving an item. Trade ads show stated interest. |
+| **3** | **Net Value or RAP difference** | Calculate received minus given on both Rolimon’s and RoUtility’s bases, including after-fee incoming Robux. A documented downgrade with inadequate compensation can still be an **L** despite a positive RAP total. |
+| **4** | **Resale liquidity and downside** | Actual sale prices, sales frequency, green %, reseller depth, and price weakness. This can become the deciding factor if your goal is to sell for Robux. |
+| **5** | **Supply and scarcity** | How difficult it may be to find another copy, when the available supply data supports that conclusion. |
+
+**When #1 (Comps) is stale or thin, #2 (Demand) + #3 (Net Value) must take over.** On low-velocity items or rares, the last same-direction comp may be weeks old or come from a single biased `#value-requests` post. When comps are sparse, dated, or biased toward outlier value-proofs, lean on #2 and #3.
+
 ## Give the verdict
 
 - When the evidence supports a verdict, put **W**, **L**, or **FAIR** alone on the first line. Use a plain verdict without confidence ratings or qualifiers such as “small win” or “lean W.” Use **FAIR** when the available evidence supports balanced terms.
