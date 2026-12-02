@@ -1670,11 +1670,14 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
   assert.equal(stats.proposedOverpay, 20);
   assert.equal(stats.comparableCount, 2);
   assert.equal(stats.sampleSize, 2);
-  assert.deepEqual(stats.diagnostics, { candidatesFound: 7, wrongTradeShape: 1, unparsedProofs: 1,
+  assert.deepEqual(stats.diagnostics, { candidatesFound: 7, wrongTradeShape: 0, unparsedProofs: 1,
     pricingFailures: 0, outsideWindow: 1, excludedTradePosts: 1 });
   assert.equal(stats.median, 50);
   assert.deepEqual(stats.range, [0, 100]);
   assert.deepEqual(stats.quartiles, [25, 75]);
+  assert.equal(stats.nearby.sampleSize, 1);
+  assert.deepEqual(stats.nearby.samples.map(({ postId, match, overpay }) => [postId, match, overpay]),
+    [["wrong-shape", "shared_main_items", -525]]);
   assert.deepEqual(stats.samples.map(({ match, overpay, dateBasis }) => [match, overpay, dateBasis]), [
     ["exact_baskets", 0, "reported_completion"], ["same_focal_item_and_shape", 100, "discord_post"],
   ]);
@@ -1688,6 +1691,10 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
     "missing_completion_date");
 
   const moreProofs = new Map(proofRecords);
+  moreProofs.set("with-add", { reviewed: proof([[other, other], [focal, filler]], [0, 0], "add") });
+  moreProofs.set("reversed-add-repost", { reviewed: proof([[focal, filler], [other, other]], [0, 0], "add") });
+  moreProofs.set("small-counterbasket", { reviewed: proof([[focal, filler], [item("4")]], [0, 0], "small") });
+  feed.set("asset:4", { value: 100, checkedAt: now });
   const recentAt = "2026-11-29T00:00:00Z";
   const recent = proof([offered, requested], [0, 50], "recent", { tradeId: "43", completedAtReported: recentAt });
   moreProofs.set("recent", { reviewed: recent });
@@ -1707,6 +1714,9 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
     return history;
   } });
   assert.equal(changed.comparableCount, 4);
+  assert.equal(changed.nearby.comparableCount, 2);
+  assert.deepEqual(changed.nearby.range, [-525, -225]);
+  assert.equal(changed.diagnostics.wrongTradeShape, 1);
   assert.deepEqual(changed.tradeFrequency.windows.map(({ observedTrades }) => observedTrades), [2, 4]);
   assert.equal(changed.historicalOverpay.sampleSize, 2);
   assert.equal(changed.historicalOverpay.unpricedCount, 2);
@@ -1730,7 +1740,7 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
   assert.equal(unpriced.comparableCount, 1);
   assert.equal(unpriced.tradeFrequency.windows[1].observedTrades, 1);
   assert.equal(unpriced.samples[0].reason, "missing_market_price");
-  assert.deepEqual(unpriced.diagnostics, { candidatesFound: 6, wrongTradeShape: 1, unparsedProofs: 1,
+  assert.deepEqual(unpriced.diagnostics, { candidatesFound: 6, wrongTradeShape: 0, unparsedProofs: 1,
     pricingFailures: 1, outsideWindow: 1, excludedTradePosts: 1 });
 });
 

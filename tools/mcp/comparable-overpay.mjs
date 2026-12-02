@@ -9,13 +9,17 @@ import { currentBasketValue, currentProofOverpay, groupProofEvidence, proofRobux
 const { keyOf } = targets;
 const { distribution, recentDays } = overpay;
 
-function basketKey(basket) {
+function basketQuantities(basket) {
   const quantities = new Map();
   for (const item of basket) {
     const key = keyOf(item);
     quantities.set(key, (quantities.get(key) ?? 0) + item.quantity);
   }
-  return JSON.stringify([...quantities].sort());
+  return quantities;
+}
+
+function basketKey(basket) {
+  return JSON.stringify([...basketQuantities(basket)].sort());
 }
 
 function orient(baskets, offered, offeredKeys) {
@@ -28,6 +32,27 @@ function orient(baskets, offered, offeredKeys) {
     return shape && shape === shapeFor(baskets, proofSide) && offeredKeys[index] === keys[proofSide];
   }));
   return matchingSides.length === 1 ? { side: matchingSides[0], match: "same_focal_item_and_shape" } : null;
+}
+
+function orientNearby(baskets, offered, offeredPrices, feed) {
+  const proofPrices = baskets.map((basket) => currentBasketValue(basket, feed));
+  if ([...offeredPrices, ...proofPrices].some((value) => !(value > 0))) return null;
+  const matches = [0, 1].filter((side) => offered.some((basket, index) => {
+    const proofSide = index === 0 ? side : 1 - side;
+    const otherKeys = new Set([...offered[1 - index], ...baskets[1 - proofSide]].map(keyOf));
+    const proposed = basketQuantities(basket);
+    const proven = basketQuantities(baskets[proofSide]);
+    const shared = [...proposed].flatMap(([key, count]) => {
+      if (!proven.has(key) || otherKeys.has(key)) return [];
+      const [kind, id] = key.split(":");
+      return [{ kind, id, quantity: Math.min(count, proven.get(key)) }];
+    });
+    const overlap = currentBasketValue(shared, feed);
+    const opposingRatio = proofPrices[1 - proofSide] / offeredPrices[1 - index];
+    return overlap >= Math.max(offeredPrices[index], proofPrices[proofSide]) / 2 &&
+      opposingRatio >= 0.5 && opposingRatio <= 2;
+  }));
+  return matches.length === 1 ? { side: matches[0], match: "shared_main_items" } : null;
 }
 
 function summarizeOverpay(samples) {
@@ -129,6 +154,7 @@ export async function comparableOverpay({ given, received, proofRecords, feed, t
   if (!offered.every(validBasket)) return null;
 
   const offeredKeys = offered.map(basketKey);
+  const prices = offered.map((basket) => currentBasketValue(basket, feed));
   const windowStart = now - recentDays * day;
   const inWindow = (time) => time > windowStart && time <= now;
   const diagnostics = {
@@ -159,7 +185,8 @@ export async function comparableOverpay({ given, received, proofRecords, feed, t
       const time = Date.parse(at);
       if (!inWindow(time)) diagnostics.outsideWindow++;
       if (!Number.isFinite(time)) continue;
-      const comparable = orient(proof.baskets, offered, offeredKeys);
+      const comparable = orient(proof.baskets, offered, offeredKeys) ??
+        orientNearby(proof.baskets, offered, prices, feed);
       if (!comparable) {
         if (inWindow(time)) diagnostics.wrongTradeShape++;
         continue;
@@ -176,20 +203,35 @@ export async function comparableOverpay({ given, received, proofRecords, feed, t
   }
 
   const groups = [];
+  const nearbyGroups = [];
   const distinct = [];
   for (const group of groupProofEvidence(candidates)) {
     if (group.some(({ excluded }) => excluded)) continue;
-    const dated = frequencyDate(group);
+    const direct = group.filter(({ match }) => match !== "shared_main_items");
+    const chosen = direct.length ? direct : group;
+    const dated = frequencyDate(chosen);
     if (!inWindow(Date.parse(dated.at))) continue;
+    const inRange = chosen.filter(({ at }) => inWindow(Date.parse(at)));
+    if (!direct.length) {
+      nearbyGroups.push(inRange);
+      continue;
+    }
     distinct.push(dated);
-    groups.push(group.filter(({ at }) => inWindow(Date.parse(at))));
+    groups.push(inRange);
   }
-  const samples = groups.map((group) => chooseOverpay(group.map(({ proof, side, offsetMinutes, ...reference }) =>
-    ({ ...reference, ...currentProofOverpay(proof, side, feed) }))))
+  const priceGroups = (matches) => matches.map((group) => chooseOverpay(group.map(({ proof, side, offsetMinutes, ...reference }) =>
+    ({ ...reference, ...currentProofOverpay(proof, side, feed),
+      ...(reference.match === "shared_main_items" ? {
+        give: proof.baskets[side].map(({ id, kind, quantity }) => ({ id, kind, quantity })),
+        receive: proof.baskets[1 - side].map(({ id, kind, quantity }) => ({ id, kind, quantity })),
+        netRobux: proof.afterFees?.netRobux?.[side] ?? null,
+      } : {}),
+    }))))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.postId.localeCompare(b.postId));
+  const samples = priceGroups(groups);
+  const nearbySamples = priceGroups(nearbyGroups);
   const summary = summarizeOverpay(samples);
   diagnostics.pricingFailures = samples.length - summary.sampleSize;
-  const prices = offered.map((basket) => currentBasketValue(basket, feed));
   const payments = [given, received].map(({ robux }) => ({ amount: robux, basis: "offered" }));
   const proposed = proofRobux(offered, payments, prices.map((value) => ({ value }))).netValue[0];
   return {
@@ -201,6 +243,7 @@ export async function comparableOverpay({ given, received, proofRecords, feed, t
     comparableCount: samples.length, diagnostics,
     ...summary,
     samples,
+    nearby: { comparableCount: nearbySamples.length, ...summarizeOverpay(nearbySamples), samples: nearbySamples },
     tradeFrequency: tradeFrequency(distinct, now),
     historicalOverpay: await historicalOverpay(groups, readHistory, now),
   };
