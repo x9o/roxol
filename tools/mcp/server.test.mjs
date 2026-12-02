@@ -135,6 +135,15 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         assert.equal(init.headers.Authorization, proofToken);
         assert.equal(init.redirect, "error");
         assert.equal(offset, 0);
+        if (term === "OP" || term === "floor + ask") {
+          const contents = term === "OP" ? ["BIA went for 2k (op).", "Shop prices only.", "SKOTN got OP."] :
+            ["The FLOOR + ASK changed.", "The floor x ask changed."];
+          const messages = contents.map((content, index) => [{
+            id: String(1461000000000000000n + BigInt(index)), channel_id, hit: true, content,
+            timestamp: new Date((now - 3600 - index * 120) * 1000).toISOString(),
+          }]);
+          return Response.json({ total_results: messages.length, messages });
+        }
         if (discussionSource === valueContributionsChannel && term === "BIA") return new Response(null, { status: 403 });
         if (term === "CF") {
           return Response.json({ total_results: 1, messages: [[{
@@ -817,6 +826,22 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const itemDiscussionRequests = urls.slice(beforeItemDiscussion).filter((url) => url.includes("/messages/search")).map((url) => new URL(url));
   assert.deepEqual(itemDiscussionRequests.map((url) => url.searchParams.get("content")), ["BIA", biaName, "Black Iron"]);
   assert.ok(itemDiscussionRequests.every((url) => url.searchParams.get("channel_id") === valueDiscussionChannel[1]));
+  const keywordStart = urls.length;
+  const keywordScope = { days: 1, channel: "value-discussion" };
+  const rawKeyword = await call(itemDiscussionTool, { ...keywordScope, keyword: "OP" });
+  assert.equal(rawKeyword.item, null);
+  assert.equal(rawKeyword.keyword, "OP");
+  assert.deepEqual(Object.values(rawKeyword.posts).map(({ content }) => content), ["BIA went for 2k (op).", "SKOTN got OP."]);
+  const keywordRequests = urls.slice(keywordStart).map((url) => new URL(url));
+  assert.deepEqual(keywordRequests.filter((url) => url.pathname.endsWith("/search"))
+    .map((url) => url.searchParams.get("content")), ["OP"]);
+  assert.ok(keywordRequests.every((url) => url.hostname === "discord.com"));
+  const itemKeyword = await call(itemDiscussionTool, { ...keywordScope, query: "BIA", keyword: "OP" });
+  assert.equal(itemKeyword.item.id, biaId);
+  assert.deepEqual(Object.values(itemKeyword.posts).map(({ content }) => content), ["BIA went for 2k (op)."]);
+  const phrase = await call(itemDiscussionTool, { ...keywordScope, keyword: "floor + ask" });
+  assert.deepEqual(Object.values(phrase.posts).map(({ content }) => content), ["The FLOOR + ASK changed."]);
+  assert.equal((await client.callTool({ name: itemDiscussionTool, arguments: keywordScope })).isError, true);
   const widenedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, days: 30 });
   assert.deepEqual(widenedDiscussion.items[0].postIds, [discussionId, aliasDiscussionId, oldDiscussionId]);
   const limitedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, limit: 1 });

@@ -30,7 +30,9 @@ export const discussionInput = z.strictObject({
 });
 
 export const itemDiscussionInput = z.strictObject({
-  query: z.string().trim().min(1).max(100).describe("One Roblox Limited name, acronym, ID, or community nickname."),
+  query: z.string().trim().min(1).max(100).optional().describe("One Roblox Limited name, acronym, ID, or community nickname. Omit to search by keyword alone."),
+  keyword: z.string().trim().min(1).max(100).optional()
+    .describe("Exact word or phrase to search, case-insensitive. With query, keep only posts that also mention the item."),
   aliases: item.shape.aliases.describe("Up to three additional names or nicknames for the same item."),
   days: z.number().int().min(1).max(365).default(30).describe("Keep posts from the last N days in the fetched sample."),
   community: z.enum([...new Set(activeChannelSources.map(({ community }) => community))]).optional()
@@ -38,13 +40,18 @@ export const itemDiscussionInput = z.strictObject({
   channel: z.enum([...new Set(activeChannelSources.map(({ channel }) => channel))]).optional()
     .describe("Search only this active Discord channel. Omit to search all active channels in scope."),
   limit: z.number().int().min(1).max(20).default(10).describe("Maximum distinct conversations to return."),
-}).refine(({ community, channel }) =>
+}).refine(({ query, keyword }) => Boolean(query || keyword), "Provide an item query or a keyword.")
+  .refine(({ community, channel }) =>
   activeChannelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
   "Choose a channel in the selected community.");
 
-export async function getItemCommunityDiscussion({ query, aliases, days, community, channel, limit }, readDiscussions) {
+export async function getItemCommunityDiscussion({ query, keyword, aliases, days, community, channel, limit }, readDiscussions) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const scope = { days, since, limit, ...(community && { community }), ...(channel && { channel }) };
+  if (!query) {
+    const discussion = await readDiscussions({ items: [], keyword, community, channel, since, limit, withContext: true });
+    return { keyword, scope, item: null, ...discussion };
+  }
   let lookup = await findItems({ query, exact: true, limit: 5 });
   const nicknameAsset = lookup.total === 0 ? discussionNicknameAssets.get(query.toLowerCase()) : undefined;
   if (nicknameAsset) {
@@ -64,9 +71,14 @@ export async function getItemCommunityDiscussion({ query, aliases, days, communi
       acronym: resolved?.acronym,
       aliases: resolved && nicknameAsset ? [query, ...(aliases ?? [])] : aliases,
     }],
-    community, channel, since, limit, withContext: true,
+    keyword, community, channel, since, limit, withContext: true,
   });
-  return { query, scope, item: resolved ?? null, ...discussion };
+  return { query, ...(keyword && { keyword }), scope, item: resolved ?? null, ...discussion };
+}
+
+function exactKeywordPattern(keyword) {
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])" + escaped + "(?![\\p{L}\\p{M}\\p{N}_])", "iu");
 }
 
 function paceSearchRequests(request, intervalMs) {
@@ -126,9 +138,9 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     cache: new Map(),
   }));
 
-  return async ({ items, limit, community, channel, since, withContext = false }) => {
+  return async ({ items, keyword, limit, community, channel, since, withContext = false }) => {
     const itemTerms = items.map(({ name, acronym, aliases = [] }) => searchTerms(name, acronym, ...aliases));
-    const terms = searchTerms(null, null, ...itemTerms.flat());
+    const terms = keyword ? [keyword] : searchTerms(null, null, ...itemTerms.flat());
     const key = JSON.stringify([withContext, terms]);
     const unavailable = !enabled ? "public_mcp_disabled" : !token ? "no_discord_token" :
       !terms.length ? "no_item_search_terms" : null;
@@ -152,10 +164,12 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     const status = sources.some(({ status }) => status === "ok") ? "ok" : "unavailable";
     const partial = sources.some(({ status, partial }) => status !== "ok" || partial);
     if (withContext) {
-      const matches = matchingPosts(ordered, itemTerms[0]);
+      const pattern = keyword && exactKeywordPattern(keyword);
+      const keywordMatches = pattern ? ordered.filter(({ content }) => pattern.test(content ?? "")) : ordered;
+      const matches = itemTerms.length ? matchingPosts(keywordMatches, itemTerms[0]) : keywordMatches;
       const { conversations, coverage, posts, hasMore } = await readConversations(matches, limit, sources, pacedRequest, token);
       return { status, partial: partial || conversations.some(({ contextStatus }) => contextStatus !== "ok"),
-        items: [{ name: items[0].name, postIds: conversations.map(({ matchId }) => matchId), hasMore }],
+        items: [{ name: items[0]?.name ?? keyword, postIds: conversations.map(({ matchId }) => matchId), hasMore }],
         posts, sources, conversations, coverage };
     }
     const posts = {};
