@@ -142,7 +142,9 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 4. Package and verify the outbound skill.
    - [x] Package the outbound skill with the shared assessment references.
    - [x] Replay packaged ranking with mock named-partner and target-first shortlists.
-   - [ ] Replay both workflows from partner discovery through ranking with the configured connector.
+   - [x] Replay both workflows from partner discovery through ranking with the configured connector.
+     - On 2026-12-02, ran the installed skill against the configured Roxol endpoint using public ads and inventories for Perfectly Legitimate Business Hat. Ranked the named partner's shortlist by market terms and ad fit, and ranked independently discovered partners with a reported-hold exclusion and conditional ownership checks.
+     - Also passed a target-first basket with Fall Fairy and 1,500 gross Robux through the builder and trade context. Both agreed on 1,050 net incoming Robux and a 950 Rolimon's Value premium. No priced comparable proofs were returned, and some RoUtility ownership requests were rate-limited.
 
 ## 6. Test and optimize
 
