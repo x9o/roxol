@@ -4,6 +4,8 @@ Use this method to assess an inbound exchange or compare outbound candidates. St
 
 ## Select comparable trades and judge overpay
 
+Use this procedure when a comparable benchmark could change the verdict. For routine current trades with liquid, clearly valued main pieces, use provider Values, demand ratings, and relevant comps already available.
+
 1. Start with independent completed deals for the same focal item and direction. For a one-for-many trade, orient each comparison to the trader acquiring or giving up the concentrated item. Prefer similar basket size, counterpiece quality, and mixes of items and Robux within the same market period. Use many-for-many deals for basket comparisons where the premium on any one item is unclear.
 2. Check screenshots when captions leave terms, direction, timing, or fees unclear. Group reposts and corroborated linked legs of the same deal. Exclude the evaluated trade itself. Pending offers, declined offers, and incomplete proofs can provide qualitative context. Use confirmed terms for the numeric benchmark.
 3. Compare fee-adjusted received minus given on the same basis and from the same perspective. A positive result is overpay received, and a negative result is overpay paid. Use Roxol's calculated totals when they match the comparison basis, or total the baskets using the relevant item prices. Apply the incoming Robux fee once. Keep assigned Value and RAP-based comparisons separately labeled. Use dated prices for a historical benchmark and label any current repricing separately.
