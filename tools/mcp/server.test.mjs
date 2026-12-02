@@ -232,6 +232,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         offering_robux: 200, looking_robux: 0, offering_value: 1,
       };
       if (offered === "8765") return Response.json({ page, total: 10_000, ads: [{ ...sample, roblox_id: null }] });
+      if (offered === "8766") {
+        const ads = [
+          { ...sample, id: "repeated", looking_for: [{ asset_id: "9" }, { asset_id: "9" }] },
+          { ...sample, id: "mixed", looking_for: [{ asset_id: "9" }, { asset_id: "25" }] },
+        ].map((ad) => ({ ...ad, offering: [{ asset_id: "8766" }] }));
+        return Response.json({ page, total: ads.length, ads });
+      }
       if (offered && offered !== biaId || requested && requested !== "9") return Response.json({ page, total: 0, ads: [] });
       if (!offered && !requested && direction === "upgrade") {
         const last = { ...sample, id: "older", created_at: now - 150 };
@@ -1133,6 +1140,32 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
   assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
   assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);
+
+  const myAssets = (copies, extra = []) => [{ assetId: "9", copies }, ...extra];
+  const known = { uaid: "901", holdStatus: "no_reported_hold" };
+  const unknown = { uaid: "902" };
+  const held = { uaid: "903", holdStatus: "on_hold" };
+  const inventoryFilters = { direction: "upgrade", maxAgeSeconds: 60, limit: 1 };
+  const compatible = await ads({ ...inventoryFilters, myAssets: myAssets([known, unknown, held]) });
+  assert.equal(compatible.total, 2);
+  assert.equal(compatible.sources.rolimons.matchedAds, 1);
+  assert.equal(compatible.sources.routility.matchedAds, 1);
+  assert.equal(compatible.records[0].provider, "routility");
+  assert.deepEqual(compatible.records[0].inventoryCompatibility, { requiresUnknownHolds: false });
+  const compatibleNext = await ads({ ...inventoryFilters, myAssets: myAssets([known, unknown, held]),
+    snapshotId: compatible.snapshotId, page: 2 });
+  assert.deepEqual(compatibleNext.records.map(({ provider, adId }) => [provider, adId]), [["rolimons", "4"]]);
+  assert.equal((await ads({ ...inventoryFilters, myAssets: myAssets([unknown]), page: 2,
+    snapshotId: compatible.snapshotId })).status, "snapshot_query_mismatch");
+  assert.equal((await ads({ ...inventoryFilters, myAssets: [] })).total, 0);
+
+  const repeatedRequest = { offeredItems: ["8766"] };
+  const mixedAsset = { assetId: "25", copies: [{ uaid: "904", holdStatus: "no_reported_hold" }] };
+  assert.equal((await ads({ ...repeatedRequest, myAssets: myAssets([known, held]) })).total, 0);
+  assert.equal((await ads({ ...repeatedRequest, myAssets: myAssets([known, known], [mixedAsset]) })).total, 0);
+  const matchesInventory = await ads({ ...repeatedRequest, myAssets: myAssets([known, unknown], [mixedAsset]) });
+  assert.deepEqual(matchesInventory.records.map(({ adId, inventoryCompatibility }) =>
+    [adId, inventoryCompatibility.requiresUnknownHolds]), [["repeated", true], ["mixed", false]]);
 
   const discover = (args) => call(discoveryTool, { myUserId: "1", ...args });
   const named = await discover({ partnerUsername: "@ADONLY" });

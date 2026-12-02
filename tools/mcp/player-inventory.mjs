@@ -1,3 +1,4 @@
+import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 
@@ -6,6 +7,27 @@ const { idOf } = targets;
 const inventoryCache = new Map();
 const usernameCache = new Map();
 const inventoryId = (value) => typeof value === "string" || typeof value === "number" ? idOf(value) : null;
+
+const id = z.string().regex(/^[1-9]\d{0,19}$/);
+export const inventoryAssetsInput = z.array(z.object({
+  assetId: id,
+  copies: z.array(z.object({
+    uaid: id,
+    holdStatus: z.enum(["on_hold", "no_reported_hold", "unknown"]).default("unknown"),
+  })),
+}));
+
+export function findRepeatedUaids(assets) {
+  const seen = new Set();
+  const repeated = new Set();
+  for (const { copies } of assets) {
+    for (const { uaid } of copies) {
+      if (seen.has(uaid)) repeated.add(uaid);
+      seen.add(uaid);
+    }
+  }
+  return repeated;
+}
 
 async function resolveUsername(username) {
   const url = new URL("https://api.rolimons.com/players/v1/playersearch");

@@ -1,22 +1,16 @@
 import { z } from "zod";
 import { tradeRobuxAfterFee } from "./proofs.mjs";
+import { findRepeatedUaids, inventoryAssetsInput } from "./player-inventory.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/);
 const maxAmount = Math.floor(Number.MAX_SAFE_INTEGER / 8);
 const overpayAmount = z.number().int().min(-maxAmount).max(maxAmount);
 const grossRobux = z.number().int().min(0).max(1_000_000_000).default(0);
-const inventory = z.array(z.object({
-  assetId: id,
-  copies: z.array(z.object({
-    uaid: id,
-    holdStatus: z.enum(["on_hold", "no_reported_hold", "unknown"]).default("unknown"),
-  })),
-}));
 const searchBudget = 100_000;
 
 export const outboundCandidatesInput = z.strictObject({
-  myAssets: inventory,
-  partnerAssets: inventory,
+  myAssets: inventoryAssetsInput,
+  partnerAssets: inventoryAssetsInput,
   pricesByAssetId: z.record(id, z.number().int().min(1).max(maxAmount))
     .describe("Positive item prices in Robux on one consistent basis."),
   rapByAssetId: z.record(id, z.number().int().min(0).max(maxAmount)).optional()
@@ -86,14 +80,7 @@ function partnerBaskets(assets, receiveAssetIds, unfilledRequestedAssetIds) {
 
 export function buildOutboundCandidates({ myAssets, partnerAssets, pricesByAssetId, rapByAssetId,
   targetAssetId, receiveAssetIds, giveRobux = 0, receiveRobux = 0, minOverpay, maxOverpay, limit }) {
-  const seen = new Set();
-  const inconsistentUaids = new Set();
-  for (const { copies } of [...myAssets, ...partnerAssets]) {
-    for (const { uaid } of copies) {
-      if (seen.has(uaid)) inconsistentUaids.add(uaid);
-      seen.add(uaid);
-    }
-  }
+  const inconsistentUaids = findRepeatedUaids([...myAssets, ...partnerAssets]);
   const unpricedAssetIds = new Set();
   const missingRapAssetIds = new Set();
   const unfilledRequestedAssetIds = new Set();

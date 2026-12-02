@@ -42,7 +42,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 ### `search_trade_ads`
 
 - [x] Filter by offered and requested items, upgrade or downgrade intent, and basket Value.
-- [ ] Filter by compatibility with a supplied inventory.
+- [x] Filter by compatibility with a supplied inventory. Require enough copies for every explicitly requested item, exclude reported holds and repeated UAIDs, and flag matches that depend on unknown holds.
 
 ### `search_limiteds`
 

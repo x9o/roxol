@@ -3,6 +3,7 @@ import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 import { pageOf, rolimonsFeed } from "./data.mjs";
+import { findRepeatedUaids, inventoryAssetsInput } from "./player-inventory.mjs";
 import { readRoUtilityAds } from "./routility-trade-ads.mjs";
 
 const source = "https://api.rolimons.com/tradeads/v1/getrecentads";
@@ -22,6 +23,8 @@ const bound = z.number().int().nonnegative().optional();
 export const searchTradeAdsInput = z.strictObject({
   offeredItems: itemQueries.optional(),
   requestedItems: itemQueries.optional(),
+  myAssets: inventoryAssetsInput.optional()
+    .describe("Your Limited inventory, in the assets format returned by get_player_inventory. Supply all relevant pages. Keeps ads whose explicit requested items are covered by these copies."),
   direction: z.enum(["upgrade", "downgrade"]).optional().describe("Request tag from the advertiser's perspective."),
   minOfferedValue: bound,
   maxOfferedValue: bound,
@@ -119,6 +122,35 @@ function containsItems(ids, required) {
   return true;
 }
 
+function inventoryCounts(assets) {
+  const repeated = findRepeatedUaids(assets);
+  const counts = new Map();
+  for (const { assetId, copies } of assets) {
+    for (const { uaid, holdStatus } of copies) {
+      if (holdStatus === "on_hold" || repeated.has(uaid)) continue;
+      if (!counts.has(assetId)) counts.set(assetId, { total: 0, noReportedHold: 0 });
+      const entry = counts.get(assetId);
+      entry.total++;
+      if (holdStatus === "no_reported_hold") entry.noReportedHold++;
+    }
+  }
+  return counts;
+}
+
+function matchInventory(requestedIds, counts) {
+  if (!requestedIds.length) return null;
+  const needed = new Map();
+  let requiresUnknownHolds = false;
+  for (const id of requestedIds) {
+    const quantity = (needed.get(id) ?? 0) + 1;
+    const available = counts.get(id);
+    if (!available || quantity > available.total) return null;
+    if (quantity > available.noReportedHold) requiresUnknownHolds = true;
+    needed.set(id, quantity);
+  }
+  return { requiresUnknownHolds };
+}
+
 function basket({ ids, names, robux, usd, valueTarget }, catalog) {
   const items = ids.map((id) => {
     const entry = catalog?.get(`asset:${id}`);
@@ -135,12 +167,13 @@ function inRange(value, min, max) {
 }
 
 function queryKey({ offeredItems, requestedItems, direction, maxAgeSeconds, limit,
-  minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue }) {
+  minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue }, counts) {
   return JSON.stringify([offeredItems?.map(normalize), requestedItems?.map(normalize), direction, maxAgeSeconds, limit,
-    minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue]);
+    minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue,
+    counts && [...counts.keys()].sort().map((id) => [id, counts.get(id)])]);
 }
 
-async function loadSnapshot(args, key) {
+async function loadSnapshot(args, key, counts) {
   const { offeredItems, requestedItems, direction, maxAgeSeconds,
     minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue } = args;
   const items = await readItemFeed();
@@ -173,6 +206,8 @@ async function loadSnapshot(args, key) {
       ad.requested.tags.includes(ad.provider === "rolimons" ? tagIds[tag] : tag));
     if (ad.time < oldestTime || (direction && !directions.includes(direction)) ||
         !containsItems(ad.offered.ids, offerFilter.ids) || !containsItems(ad.requested.ids, requestFilter.ids)) continue;
+    const inventoryCompatibility = counts && matchInventory(ad.requested.ids, counts);
+    if (counts && !inventoryCompatibility) continue;
     const offered = basket(ad.offered, items);
     const requested = basket(ad.requested, items);
     if (!inRange(offered.value, minOfferedValue, maxOfferedValue) ||
@@ -181,6 +216,7 @@ async function loadSnapshot(args, key) {
     matches.push({
       provider: ad.provider, adId: ad.adId, username: ad.username, userId: ad.userId, offered, requested, directions,
       tradeUrl: ad.userId ? `https://www.roblox.com/users/${ad.userId}/trade` : null,
+      ...(inventoryCompatibility ? { inventoryCompatibility } : {}),
       ...(ad.provider === "rolimons" ? { requestedTagIds: ad.requested.tags } : { requestedTags: ad.requested.tags }),
       postedAt: new Date(ad.time).toISOString(), ageSeconds, url: ad.url, urlKind: ad.urlKind,
     });
@@ -202,10 +238,11 @@ async function loadSnapshot(args, key) {
 }
 
 async function getTradeAdSnapshot(args) {
-  const { snapshotId } = args;
-  const key = queryKey(args);
+  const { snapshotId, myAssets } = args;
+  const counts = myAssets === undefined ? undefined : inventoryCounts(myAssets);
+  const key = queryKey(args, counts);
   const snapshot = snapshotId ? snapshots.get(snapshotId) :
-    await (cached(current, key) || remember(current, key, loadSnapshot(args, key), 32, refreshMs));
+    await (cached(current, key) || remember(current, key, loadSnapshot(args, key, counts), 32, refreshMs));
   if (!snapshot || (snapshotId && Date.now() - snapshot.checkedAt >= snapshotMs)) {
     return { status: "snapshot_expired", snapshotId };
   }
