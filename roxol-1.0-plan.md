@@ -98,6 +98,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
 - [x] Apply the shared assessment guide and incorporate reseller depth, comparable overpay, community discussion, market history summaries, and exact-UAID screening. Include the guide in the installable ZIP.
+- [x] Compare Rolimon's and RoUtility totals on separate bases. Let current or trade-date evidence guide the verdict when the totals disagree, and keep proof comparisons on a matching basis.
 - [x] Remove confidence ratings from the output.
 
 ## 5. Create the outbound skill
@@ -112,6 +113,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Cover fee math, basket quantities, and OP direction with calculation fixtures.
 - [x] Test historical pricing against dated evidence in the standalone overpay analysis.
 - [x] Test the inbound historical verdict with a mock trade that separates contemporaneous evidence from later proof posts, current prices, and current registry status.
+- [x] Test the inbound provider comparison with mock trades that cover opposing W/L results, shared RAP fallbacks, and missing historical provider prices.
 - [x] Test inbound UAID interpretation with active and disputed matches, an asset mismatch, and gaps in ownership coverage.
 - [x] Test discussion retrieval, alias matching, item grouping, deduplication, and channel access failures with MCP fixtures.
 - [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
