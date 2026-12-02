@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -93,8 +93,6 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const originalFetch = globalThis.fetch;
   const urls = [];
   let discordFailure = null;
-  let visionRequests = 0;
-  let imageStatus = "completed";
   const now = Math.floor(Date.now() / 1000);
   const observedSwap = (id, index, observedAt = now - 100) => ({
     kind: "trade", trade_id: `swap-${index}`, ts: observedAt, inferred: index === 52,
@@ -118,27 +116,6 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       }
       assert.equal(url.href, cdnUrl(unavailableId));
       return Response.json({ ok: true });
-    }
-    if (url.hostname === "api.openai.com") {
-      visionRequests++;
-      const request = JSON.parse(init.body);
-      assert.equal(request.store, false);
-      assert.match(request.input[0].content[0].image_url, /^data:image\/png;base64,/);
-      assert.equal(init.headers.Authorization, "Bearer fixture-vision");
-      const item = (name, rap, value, extra = {}) => ({
-        name, id: null, kind: null, quantity: 1, serial: null, rap, value, displayedPrice: rap, ...extra,
-      });
-      return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text",
-        text: JSON.stringify({
-          status: imageStatus,
-          tradeId: "777001",
-          sideA: { items: [item("Silver King of the Night", 10000, null, { quantity: 2 })],
-            itemTotals: { rap: null, value: 24000, displayedPrice: 20000 },
-            robux: { amount: 20, basis: "offered" } },
-          sideB: { items: [item("Fixture Face", 14000, 15000), item("OL", 8000, 10000, { serial: "3" })],
-            itemTotals: { rap: 22000, value: null, displayedPrice: null },
-            robux: { amount: 100, basis: "offered" } },
-        }) }] }] });
     }
     if (url.hostname === "discord.com") {
       const historySource = discussionChannels.find(([, id]) => url.pathname === `/api/v9/channels/${id}/messages`);
@@ -525,9 +502,20 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
 
   const readAliases = createFaceAliases();
   const readLiveProofs = createDiscordProofClient({ ROXOL_DISCORD_TOKEN: proofToken }, { cacheMs: 0 });
-  const screenshotOptions = { env: { ROXOL_PROOF_VISION_KEY: "fixture-vision", ROXOL_PROOF_INDEX_DIR: indexDirectory },
-    readAliases, readImage: readLiveProofs.readImage };
-  const screenshots = await createScreenshotIndex(screenshotOptions);
+  const saved = {
+    postId, postedAt: new Date(Number((BigInt(postId) >> 22n) + 1420070400000n)).toISOString(), attachment, tradeId: "777001", evidenceSha256: "a".repeat(63) + "c",
+    baskets: [[
+      { name: "Silver King of the Night", id: assetId, kind: "asset", quantity: 2, serial: null, rap: 10000, value: null, displayedPrice: 10000 },
+    ], [
+      { name: "Fixture Face", id: "12345", kind: "bundle", quantity: 1, serial: null, rap: 14000, value: 15000, displayedPrice: 14000 },
+      { name: "OL", id: "10", kind: "asset", quantity: 1, serial: "3", rap: 8000, value: 10000, displayedPrice: 8000 },
+    ]],
+    payments: [{ amount: 20, basis: "offered" }, { amount: 100, basis: "offered" }],
+    itemTotals: [{ rap: null, value: 24000, displayedPrice: 20000 }, { rap: 22000, value: null, displayedPrice: null }],
+    aliases: [{ kind: "asset", id: "44444" }],
+  };
+  await writeFile(path.join(indexDirectory, `${postId}-discord-${imageId}.json`), JSON.stringify(saved));
+  const screenshots = await createScreenshotIndex(indexDirectory);
   const readDiscussions = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: proofToken }, {
     requestIntervalMs: 0,
   });
@@ -554,7 +542,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   for (const name of ["get_trade_proofs", "get_trade_context", "get_trade_proof_image"]) {
     assert.ok(tools.find((tool) => tool.name === name).description.includes(proofChannelName));
   }
-  assert(tools.every(({ name, annotations }) => annotations.readOnlyHint === (name !== "get_trade_proofs") &&
+  assert(tools.every(({ annotations }) => annotations.readOnlyHint === true &&
     annotations.destructiveHint === false));
   await readLiveProofs({ id: assetId, kind: "asset" });
   const viewProof = (attachment) => client.callTool({ name: "get_trade_proof_image", arguments: { attachment } });
@@ -567,7 +555,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const offsite = "https://example.com/api/proofs/images/123456";
   assert.equal((await viewProof(offsite)).isError, true);
   assert.equal(urls.includes(offsite), false);
-  assert.equal(visionRequests, 0);
+  const proofTool = tools.find(({ name }) => name === "get_trade_proofs");
+  assert.deepEqual(Object.keys(proofTool.inputSchema.properties).sort(), ["id", "kind", "limit", "page", "query"]);
   const call = async (name, args) => {
     const result = await client.callTool({ name, arguments: args });
     assert.equal(result.isError, undefined);
@@ -1334,10 +1323,11 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(older.records[0].attachmentLinks, [{ attachment, imageUrl: cdnUrl(imageId) }]);
   assert.deepEqual(older.records[0].reviewed.direction, ["upgrade", "downgrade"]);
 
-  const parsed = await call("get_trade_proofs", { ...proofArgs, readScreenshots: true, limit: 1, page: 2 });
+  const indexedProofs = (item, page = 1) => tradeProofs(proofs, item, { page, limit: 1, includeComparableProofs: true },
+    readLiveProofs, { readAliases, screenshots });
+  const parsed = await indexedProofs({ kind: "asset", id: assetId }, 2);
   const [screenshot] = parsed.records[0].screenshots;
-  const { direction, ...storedScreenshot } = screenshot;
-  assert.equal(direction, null);
+  const storedScreenshot = screenshot;
   assert.equal(screenshot.status, "indexed");
   assert.equal(screenshot.tradeId, "777001");
   const { overpayStats: parsedStats, ...parsedGroups } = parsed.comparableProofs;
@@ -1364,28 +1354,18 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     netRobux: [50, -86], creditedDifference: 56, netRap: [2050, -2086], netValue: [1050, -1086],
     netDisplayedPrice: [2050, -2086],
   });
-  for (const lookup of [{ id: "10" }, { id: "44444" }, { kind: "bundle", id: "12345" },
-    { id: "12345" }, { query: "12345" }]) {
-    const result = await call("get_trade_proofs", lookup);
+  for (const [kind, id] of [["asset", "10"], ["asset", "44444"], ["bundle", "12345"]]) {
+    const result = await indexedProofs({ kind, id });
     assert.equal(result.discord.status, "ok");
     assert.equal(result.total, 1);
     assert.deepEqual(result.records[0].screenshots, [screenshot]);
   }
-  await call("get_trade_proofs", { ...proofArgs, readScreenshots: true, limit: 1, page: 2 });
-  assert.equal(visionRequests, 1);
-  imageStatus = "incomplete";
-  const partial = await screenshots.read(live.records[0], partialAttachment);
-  assert.equal(partial.status, "incomplete");
-  assert.equal(partial.afterFees, undefined);
-  assert.deepEqual(screenshots.forPost(postId), [storedScreenshot]);
-  const reloaded = await createScreenshotIndex(screenshotOptions);
   const restored = await tradeProofs(null, { kind: "asset", id: "44444" }, { page: 1, limit: 1 },
-    readLiveProofs, { readAliases: async () => null, screenshots: reloaded });
+    readLiveProofs, { readAliases: async () => null, screenshots });
   assert.deepEqual(restored.records[0].screenshots, [storedScreenshot]);
-  const saved = JSON.parse(await readFile(path.join(indexDirectory, `${postId}-discord-${imageId}.json`), "utf8"));
   const legacyAttachment = "https://nevos-extension.com/api/proofs/images/123456";
   await writeFile(path.join(indexDirectory, `${postId}-123456.json`), JSON.stringify({ ...saved, tradeId: undefined, attachment: legacyAttachment }));
-  const migrated = await createScreenshotIndex(screenshotOptions);
+  const migrated = await createScreenshotIndex(indexDirectory);
   const { tradeId: _tradeId, ...legacyScreenshot } = storedScreenshot;
   assert.deepEqual(migrated.forPost(postId), [{ ...legacyScreenshot, attachment: legacyAttachment }, storedScreenshot]);
 
@@ -1394,7 +1374,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await writeFile(separateFile, JSON.stringify({ ...saved, postId: newerId, attachment: unavailableAttachment,
     tradeId: undefined, evidenceSha256: "b".repeat(64),
     payments: [{ amount: 25000, basis: "offered" }, saved.payments[1]] }));
-  const reposted = await createScreenshotIndex(screenshotOptions);
+  const reposted = await createScreenshotIndex(indexDirectory);
   const groupedPage = (page) => tradeProofs(proofs, { kind: "asset", id: assetId },
     { page, limit: 1, includeComparableProofs: true }, readLiveProofs, { readAliases, screenshots: reposted });
   const [firstGroupPage, secondGroupPage] = await Promise.all([groupedPage(1), groupedPage(2)]);
@@ -1923,8 +1903,7 @@ test("MCP retries an empty legacy face lookup with its mapped bundle name in Dis
       [`bundle:${bundleId}`, { name: bundleName }],
     ]),
   });
-  const screenshots = await createScreenshotIndex({ env: {}, readImage: readLiveProofs.readImage, readAliases });
-  const server = createRoxolServer({ readAliases, readLiveProofs, screenshots }).listen(0, "127.0.0.1");
+  const server = createRoxolServer({ readAliases, readLiveProofs }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const client = new Client({ name: "roxol-test", version: "1.0.0" });
@@ -1941,7 +1920,7 @@ test("MCP retries an empty legacy face lookup with its mapped bundle name in Dis
     legacyHasProof = expectedRequests.length === 1;
     lookups.length = 0;
     const { structuredContent: result } = await client.callTool({
-      name: "get_trade_proofs", arguments: { ...lookup, readScreenshots: false },
+      name: "get_trade_proofs", arguments: lookup,
     });
     assert.deepEqual(lookups, expectedRequests);
     assert.equal(result.status, "ok");

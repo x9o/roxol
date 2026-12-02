@@ -43,12 +43,12 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     instructions: "Find item IDs with find_items. Source statuses and timestamps describe each provider independently. " +
       `RoUtility trades are ownership-transfer observations. In user-facing answers, refer to user-reported proof posts as proofed trades from the ${proofOrigin.name}. ` +
       proofLinkInstructions + " " +
-      "Use get_trade_proof_image to view an attachment from get_trade_proofs. The optional readScreenshots flag transcribes and indexes both sides when server-side vision is configured. Label proof W/L by its screenshot price field and leave any null fee-adjusted result unknown. " +
+      "Use get_trade_proof_image to open an attachment from get_trade_proofs and read both offers and any Robux directly from the image in your chat client. Label proof W/L by its screenshot price field and leave any null fee-adjusted result unknown. " +
       "Prices and history use Robux unless a field explicitly names another currency.",
   });
 
-  function register(name, description, inputSchema, read, { includeText = true, readOnly = true } = {}) {
-    server.registerTool(name, { description, inputSchema, annotations: { ...annotations, readOnlyHint: readOnly } }, async (args) => {
+  function register(name, description, inputSchema, read, { includeText = true } = {}) {
+    server.registerTool(name, { description, inputSchema, annotations }, async (args) => {
       const data = await read(args);
       return { content: includeText ? [{ type: "text", text: JSON.stringify(data) }] : [], structuredContent: data };
     });
@@ -115,10 +115,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
     "Prioritise recency, trade direction and the current Value cycle over sample size. " +
     "Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.",
-    z.strictObject({ id: id.optional(), query: query.optional(), kind: kind.optional(), page, limit,
-      readScreenshots: z.boolean().default(false).describe("Read both offers, Robux and the difference after fees from the page's proof screenshots, and index completed trades across all their items. Requires server-side vision configuration."),
-      screenshotOffset: z.number().int().min(0).max(10_000).default(0)
-        .describe("Zero-based attachment offset within this page. Advance by 12 to read the next batch of screenshots.") })
+    z.strictObject({ id: id.optional(), query: query.optional(), kind: kind.optional(), page, limit })
       .refine(({ id, query }) => Boolean(id) !== Boolean(query), "Provide either id or query."),
     async ({ id: itemId, query, kind, ...args }) => {
       const numericId = itemId ?? id.safeParse(query).data;
@@ -138,7 +135,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
           proof.status === "indexed" ? withProofDirection(proof) : proof) } : {}),
       }));
       return { instanceId, ...result };
-    }, { readOnly: false });
+    });
   server.registerTool("get_trade_proof_image", {
     description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,
     inputSchema: z.strictObject({ attachment: proofAttachment.describe("Attachment reference from get_trade_proofs.") }),
@@ -218,10 +215,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const readAliases = createFaceAliases();
   const [proofs, screenshots] = await Promise.all([
     loadProofs(process.env.ROXOL_MCP_PUBLIC_PROOFS),
-    createScreenshotIndex({
-      env: { ROXOL_PROOF_INDEX_DIR: fileURLToPath(new URL(".proof-screenshots", import.meta.url)), ...process.env },
-      readImage: readLiveProofs.readImage, readAliases,
-    }),
+    createScreenshotIndex(process.env.ROXOL_PROOF_INDEX_DIR ?? fileURLToPath(new URL(".proof-screenshots", import.meta.url))),
   ]);
   createRoxolServer({ proofs, publicHost, readLiveProofs, readAliases, screenshots }).listen(port, host, () => {
     console.log(`Roxol MCP listening at http://${host}:${port}/mcp`);

@@ -346,7 +346,7 @@ function uniqueProofPosts(records) {
   return [...unique.values()];
 }
 
-export async function tradeProofs(proofs, item, { page, limit, readScreenshots, screenshotOffset = 0, inferKind, itemName, itemAcronym,
+export async function tradeProofs(proofs, item, { page, limit, inferKind, itemName, itemAcronym,
   includeComparableProofs }, readLiveProofs,
   { readAliases, screenshots } = {}) {
   const needsAliases = inferKind || item.kind === "bundle" || proofs?.records.length || screenshots?.byItem.size;
@@ -419,20 +419,10 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
   }
 
   const pagination = pageOf(records, page, limit);
-  let position = 0;
-  pagination.records = await Promise.all(pagination.records.map(async (record) => {
-    const stored = screenshots?.forPost(record.postId) ?? [];
-    const known = new Set(stored.map(({ attachment }) => attachment));
-    const attachments = [...new Set(record.attachments)];
-    const start = position;
-    position += attachments.length;
-    const selected = readScreenshots && screenshots ? attachments.filter((attachment, offset) =>
-      start + offset >= screenshotOffset && start + offset < screenshotOffset + 12 && !known.has(attachment)) : [];
-    const unprocessed = attachments.some((attachment) => !known.has(attachment) && !selected.includes(attachment));
-    const evidence = [...stored, ...await Promise.all(selected.map((attachment) => screenshots.read(record, attachment)))];
-    return { ...record, discordUrl: `${proofOrigin.url}/${record.postId}`, ...(evidence.length ? { screenshots: evidence } : {}),
-      ...(readScreenshots && unprocessed ? { moreScreenshots: true } : {}) };
-  }));
+  pagination.records = pagination.records.map((record) => {
+    const evidence = screenshots?.forPost(record.postId) ?? [];
+    return { ...record, discordUrl: `${proofOrigin.url}/${record.postId}`, ...(evidence.length ? { screenshots: evidence } : {}) };
+  });
   const comparables = includeComparableProofs ? await comparableProofGroups(records,
     new Set(pagination.records.map(({ postId }) => postId)), keys, screenshots) : null;
   return { ...result, ...pagination, ...(comparables ? { comparableProofs: comparables } : {}),

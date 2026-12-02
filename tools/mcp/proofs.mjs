@@ -14,10 +14,6 @@ export const proofImage = /^https:\/\/nevos-extension\.com\/api\/proofs\/images\
 export const discordAttachment = /^discord-attachment:(\d{17,20}):(\d{17,20})$/;
 export const proofAttachment = z.string().refine((value) => discordAttachment.test(value) || proofImage.test(value),
   "Use an attachment reference returned by Roxol.");
-export function proofAttachmentFileKey(value) {
-  const discord = discordAttachment.exec(value);
-  return discord ? `discord-${discord[2]}` : proofImage.exec(value)?.[1];
-}
 const nevosNetworkRejection = "Proofs are not available from proxy or datacenter networks.";
 const id = z.string().regex(/^[1-9]\d{0,19}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/i);

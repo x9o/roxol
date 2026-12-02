@@ -26,7 +26,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 ### `get_trade_proofs`
 
-- [x] Extract structured baskets, quantities, and Robux from proof screenshots when screenshot reading is enabled. Return fee-adjusted differences where the displayed pricing basis and fee inputs support them.
+- [x] Return original proof screenshots for direct basket and Robux review in Codex or ChatGPT. Load existing indexed evidence and retain its fee-adjusted differences.
 - [x] Merge overlapping live, indexed, and reviewed evidence by Discord post ID in live results.
 - [x] Return structured upgrade or downgrade direction for comparable proofs.
 - [x] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
