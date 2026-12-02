@@ -1,6 +1,6 @@
 # Roxol item assessment
 
-Use this method to assess an inbound exchange or compare outbound candidates. Start with the trader's perspective, the focal item or basket, and their goal if known. Record the assessment date and price basis. For a historical trade, base the judgment on evidence available at that time and label later observations as hindsight.
+Use this method to assess an inbound exchange or compare outbound candidates. Start with the trader's perspective, the focal item or basket, and their goal if known. Record the assessment date and price basis. For a historical trade, base the judgment on evidence available at that time. Label later observations as hindsight and keep them out of the historical verdict.
 
 ## Select comparable trades and judge overpay
 

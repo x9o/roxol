@@ -84,7 +84,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 ### Shared skill instructions
 
-- [x] Write one [assessment guide](skills/shared/item-assessment.md) for both skills.
+- [x] Write one [assessment guide](skills/roxol-trade-analysis/references/item-assessment.md) for both skills.
   - [x] Explain how to select genuinely comparable proofs and judge whether OP compensates for differences between items.
   - [x] Explain how to interpret community sentiment, trading slang, emerging demand, and advertised preferences.
   - [x] Explain how to resolve conflicting indicators and assess relative item quality and risk of a rise or drop.
@@ -97,7 +97,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Lead with W, L, or Fair. Reserve Fair for genuinely balanced trades and report net fee-adjusted OP or lowball, decisive reasoning, and supporting proofs.
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
-- [ ] Apply the shared assessment guide once it is available and incorporate the new market and UAID signals.
+- [x] Apply the shared assessment guide and incorporate reseller depth, comparable overpay, community discussion, market history summaries, and exact-UAID screening. Include the guide in the installable ZIP.
 - [x] Remove confidence ratings from the output.
 
 ## 5. Create the outbound skill
@@ -111,12 +111,12 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 
 - [x] Cover fee math, basket quantities, and OP direction with calculation fixtures.
 - [x] Test historical pricing against dated evidence in the standalone overpay analysis.
-- [ ] Test historical skill verdicts using only information available at the time of each trade.
-- [ ] Test UAID screening for false positives and gaps in ownership coverage.
+- [x] Test the inbound historical verdict with a mock trade that separates contemporaneous evidence from later proof posts, current prices, and current registry status.
+- [x] Test inbound UAID interpretation with active and disputed matches, an asset mismatch, and gaps in ownership coverage.
 - [x] Test discussion retrieval, alias matching, item grouping, deduplication, and channel access failures with MCP fixtures.
 - [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
 - [x] Test deeper discussion pagination, conversation grouping and ranking, reply and neighbor context, coverage counts, and unavailable history.
-- [ ] Test interpretation of community sentiment, trading terminology, and item references.
+- [x] Test inbound interpretation of community sentiment, trading terminology, and item references with mock conversations and partial channel coverage.
 - [ ] Verify both skills apply the same assessment method.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
