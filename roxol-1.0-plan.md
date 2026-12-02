@@ -113,6 +113,8 @@ The inbound skill uses the first [shared item profile](#3-build-the-shared-item-
 ### Remaining integration
 
 - [ ] Integrate the remaining shared analytics as they become available and verify their effects on the inbound workflow.
+  - [x] Integrate provider supply counts into the inbound assessment and verify the packaged guidance for missing counts, unknown circulation, and historical trades.
+  - [ ] Integrate and verify momentum, selling performance changes, volatility, and historical drops when the shared profile provides them.
 
 ## 5. Create the outbound skill
 
