@@ -95,6 +95,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   let visionRequests = 0;
   let imageStatus = "completed";
   const now = Math.floor(Date.now() / 1000);
+  const observedSwap = (id, index, observedAt = now - 100) => ({
+    kind: "trade", trade_id: `swap-${index}`, ts: observedAt, inferred: index === 52,
+    side_a_items: [{ asset_id: id, quantity: 2 }], side_b_items: [{ asset_id: "9" }],
+  });
   const utcDay = (daysAgo) => (Math.floor(now / 86400) - daysAgo) * 86400;
   const trackedSales = (rows) => new Response(`var item_sales = ${JSON.stringify({
     timestamp_list: rows.map(([daysAgo, , , offset = 1]) => utcDay(daysAgo) + offset),
@@ -246,6 +250,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       const page = Number(url.searchParams.get("page"));
       const limit = Number(url.searchParams.get("limit"));
       const base = { asset_id: id, page, limit, total: 7, known: 4, unknown: 3, indexed_at: now };
+      const tracked = { [assetId]: 1000, [biaId]: 100, [fedoraId]: 10, "71": 1000, "72": 1000, "73": 1000 };
+      if (page === 0 && limit === 1 && tracked[id]) return Response.json({
+        ...base, total: tracked[id], known: 0, unknown: tracked[id], hasMore: true, uaids: [{ owner_id: null }],
+      });
       if (id === "999") return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
       if (id === "998") return Response.json({ ...base, asset_id: fedoraId, uaids: [], hasMore: false });
       if (id === "44444") return Response.json({ ...base, total: 1, known: 1, unknown: 0, hasMore: false,
@@ -297,6 +305,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       [biaId]: [biaName, "BIA", 10000, 12000, 12000, 3, 2, -1, -1],
       [fedoraId]: [fedoraName, "CF", 10000, 12000, 12000, 3, 2, -1, -1],
       [iceValkId]: ["Ice Valkyrie", "IV", 100000, 120000, 120000, 3, 2, -1, -1],
+      "71": ["Trade Demand Tie", "", 12000, -1, 12000, -1, -1, -1, -1],
+      "72": ["Trade Demand Outage", "", 13000, 13000, 13000, -1, -1, -1, -1],
+      "73": ["Trade Demand Idle", "", 13500, 13500, 13500, -1, -1, -1, -1],
       "9": ["Other Limited", "OL", 22000, -1, 22000, 3, 2, -1, -1, -1],
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
     }, bundles: { "12345": ["Fixture Face", "", 14000, 15000, 15000, 3, 2, -1, -1, -1] } });
@@ -305,6 +316,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       { id: biaId, name: biaName, rap: 9500, value: 8000 },
       { id: fedoraId, name: fedoraName, rap: 9000, value: 12000 },
       { id: iceValkId, name: "Ice Valkyrie", rap: 105000, value: 150000 },
+      { id: "71", name: "Trade Demand Tie" },
+      { id: "72", name: "Trade Demand Outage" },
+      { id: "73", name: "Trade Demand Idle" },
     ] });
     if (url.pathname === "/v1/catalog/items/details") return Response.json({ data: [{
       itemType: "Asset", id: assetId, name: "Silver King of the Night", recentAveragePrice: 10001, isLimited: true,
@@ -397,6 +411,22 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       ], volumeDataPoints: [{ date, value: 4 }, { date: older, value: 0 }] });
     }
     if (url.pathname.startsWith("/web/item-trades/")) {
+      if (url.searchParams.get("range") === "30d") {
+        const id = url.pathname.split("/").at(-1);
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        const counts = { [assetId]: 54, [biaId]: 3, [fedoraId]: 1, "71": 51, "72": 51 };
+        if (id === "72" && page === 2) return new Response(null, { status: 503 });
+        const total = counts[id] ?? 0;
+        const trades = Array.from({ length: total }, (_, i) => {
+          if (id === assetId && i === 50) return observedSwap(id, 0);
+          if (id === assetId && i === 51) return observedSwap(id, i, now - 31 * 86400);
+          if (id === assetId && i === 53) return observedSwap(id, i, now + 3600);
+          return observedSwap(id, i);
+        });
+        return Response.json({ page, pages: Math.ceil(total / limit), total, per_page: limit,
+          trades: trades.slice((page - 1) * limit, page * limit) });
+      }
       return Response.json({ page: 1, pages: 1, per_page: 20, total: 1, trades: [{
         kind: "trade", trade_id: "example", inferred: false, ts: 1763769600, user_a_id: "private-field",
         side_a_items: [{ asset_id: assetId, rap: 0, value_then: null, quantity: 2 }],
@@ -773,6 +803,29 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     call("get_item_profile", { id: fedoraId }),
     call("get_item_profile", { id: iceValkId }),
   ]);
+  const demand = profile.tradeDemand;
+  assert.equal(demand.rating, 63);
+  assert.equal(demand.status, "partial");
+  assert.equal(demand.reason, "peer_coverage");
+  assert.equal(demand.distinctSwaps, 51);
+  assert.equal(demand.trackedCopies, 1000);
+  assert.equal(demand.swapsPer1000TrackedCopies, 51);
+  assert.equal(demand.history.pagesRead, 2);
+  assert.equal(Date.parse(demand.asOf) - Date.parse(demand.from), 30 * 86_400_000);
+  assert.equal(demand.comparison.eligiblePeers, 5);
+  assert.equal(demand.comparison.ratedPeers, 4);
+  assert.deepEqual(demand.comparison.peers.map(({ swapsPer1000TrackedCopies }) => swapsPer1000TrackedCopies),
+    [100, 30, 51, null, 0]);
+  assert.equal(fedoraProfile.tradeDemand.rating, 100);
+  assert.equal(bundleProfile.tradeDemand.assetId, "44444");
+  assert.equal(bundleProfile.tradeDemand.distinctSwaps, 0);
+  assert.equal(bundleProfile.tradeDemand.bundleMapping.status, "ok");
+  assert.equal(unknownProfile.tradeDemand.rating, null);
+  assert.equal(unknownProfile.tradeDemand.reason, "no_tracked_copies");
+  const interruptedDemand = (await call("get_item_profile", { id: "72" })).tradeDemand;
+  assert.equal(interruptedDemand.rating, null);
+  assert.equal(interruptedDemand.distinctSwaps, null);
+  assert.equal(interruptedDemand.history.reason, "history_unavailable");
   assert.deepEqual(profile.valuations.rolimons, {
     source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt, status: "ok", value: 12000,
   });
@@ -964,6 +1017,11 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(trades.trades[0].sideA[0].valueThen, null);
   assert.equal(trades.trades[0].sideB[0].valueThen, 0);
   assert.equal("user_a_id" in trades.trades[0], false);
+  assert.equal(trades.range, "all");
+  const recentTrades = await call("get_trade_observations", { assetId, range: "30d", page: 2 });
+  assert.equal(recentTrades.range, "30d");
+  assert.equal(recentTrades.hasMore, true);
+  assert.equal(recentTrades.trades[0].tradeId, "swap-20");
 
   const [copyByUaid, copyByInstance] = await Promise.all([
     call("get_copy_history", { uaid, limit: 1 }),
@@ -1154,6 +1212,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     receive: { items: ["9"], robux: 300 }, tradeId: "123", proofLimit: 2, ownershipLimit: 2,
   });
   const givenKey = `asset:${assetId}`;
+  assert.deepEqual(context.items[givenKey].profile.tradeDemand, demand);
   assert.deepEqual(context.communityDiscussions.items[givenKey].postIds, [discussionId]);
   const publicContext = await publicClient.callTool({ name: "get_trade_context", arguments: {
     give: { items: ["SKOTN"] }, proofLimit: 0,

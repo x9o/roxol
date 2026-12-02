@@ -2,6 +2,7 @@ import market from "../../extension/background/public-market.js";
 import { getItemStats } from "./data.mjs";
 import { readMarketSummary } from "./market-history.mjs";
 import { iso, percent } from "./market-metrics.mjs";
+import { getTradeDemand } from "./trade-demand.mjs";
 
 function provenance({ source, status, checkedAt, httpStatus }) {
   return { source: source ?? null, status,
@@ -46,10 +47,10 @@ function roUtilitySupply(snapshot) {
   return { ...provenance(snapshot), status, copies, premiumCopies, existingCopies };
 }
 
-export async function getItemProfile(item, statsRequest = getItemStats(item)) {
+export async function getItemProfile(item, statsRequest = getItemStats(item), readAliases) {
   const resaleRequest = market.readResale(item);
-  const [stats, resale, marketSummary] = await Promise.all([
-    statsRequest, resaleRequest, readMarketSummary(item, resaleRequest),
+  const [stats, resale, marketSummary, tradeDemand] = await Promise.all([
+    statsRequest, resaleRequest, readMarketSummary(item, resaleRequest), getTradeDemand(item, readAliases),
   ]);
   const { rolimons, routility, roblox, robloxResellerDepth } = stats;
   const valuations = { rolimons: valuation(rolimons, null), routility: valuation(routility, 0) };
@@ -59,6 +60,7 @@ export async function getItemProfile(item, statsRequest = getItemStats(item)) {
     valuations,
     valuationComparison: compareValuations(valuations),
     rap: currentRap(stats, resale),
+    tradeDemand,
     supply: {
       rolimons: stats.rolimonsSupply,
       routility: roUtilitySupply(routility),

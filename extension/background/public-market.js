@@ -259,9 +259,12 @@ const RoxolPublicMarket = (() => {
     }));
   }
 
-  async function fetchTradeHistory(assetId, page, limit = tradePageSize) {
-    const url = `https://routility.io/web/item-trades/${assetId}?kind=trade&range=all&limit=${limit}&page=${page}`;
-    const { data, status } = await request(url);
+  function tradeHistoryUrl(assetId, page, limit = tradePageSize, range = "all") {
+    return `https://routility.io/web/item-trades/${assetId}?kind=trade&range=${range}&limit=${limit}&page=${page}`;
+  }
+
+  async function fetchTradeHistory(assetId, page, limit = tradePageSize, { range, signal } = {}) {
+    const { data, status } = await request(tradeHistoryUrl(assetId, page, limit, range), signal ? { signal } : {});
     const pages = data?.total === 0 && data?.pages === 0 ? 1 : data?.pages;
     if (!Array.isArray(data?.trades) || amount(data.total) == null ||
         data.page !== page || !amount(pages) || data.page > pages ||
@@ -272,8 +275,7 @@ const RoxolPublicMarket = (() => {
 
     const trades = new Map();
     const records = data.trades.map((row) => {
-      const id = row?.kind === "trade" && typeof row.trade_id === "string" && row.trade_id.trim()
-        ? row.trade_id : null;
+      const id = row?.kind === "trade" && typeof row.trade_id === "string" ? row.trade_id.trim() || null : null;
       const firstObservedAt = observedAt(row?.ts);
       const sideA = tradeBasket(row?.side_a_items);
       const sideB = tradeBasket(row?.side_b_items);
@@ -326,15 +328,16 @@ const RoxolPublicMarket = (() => {
       }).catch(() => ({ status: "unavailable", source: utilityFeed })), 1, itemTTL);
   }
 
-  function readTradeHistory(assetId, page) {
-    const key = `${assetId}:${page}`;
+  function readTradeHistory(assetId, page, range = "all") {
+    const key = tradeHistoryUrl(assetId, page, tradePageSize, range);
     return cached(tradeHistoryCache, key) || remember(tradeHistoryCache, key,
-      fetchTradeHistory(assetId, page).catch(() => ({ status: "unavailable" })), 60, 2 * 60_000);
+      fetchTradeHistory(assetId, page, tradePageSize, { range }).catch(() => ({ status: "unavailable" })), 60, 2 * 60_000);
   }
 
   return {
     request, cached, remember, itemTTL, failureTTL, catalogUrl, utilityFeed, readUtility, readItemFeed, withItemMetadata,
-    readTrackedSales, readItemPage, readDailySales, readBestListing, readDetails, readResale, fetchTradeHistory, readTradeHistory,
+    readTrackedSales, readItemPage, readDailySales, readBestListing, readDetails, readResale,
+    tradeHistoryUrl, fetchTradeHistory, readTradeHistory,
   };
 })();
 

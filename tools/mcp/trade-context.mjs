@@ -245,7 +245,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
     const page = 1;
     const [stats, profile, sales, resale, changes, evidence] = await Promise.all([
       marketStats[index],
-      getItemProfile(item, marketStats[index]),
+      getItemProfile(item, marketStats[index], proofOptions?.readAliases),
       history(item, { series: "rolimons_sales", page, limit: 3 }),
       history(item, { series: "roblox_resale", page, limit: 7 }),
       history(item, { series: "rolimons_value_changes", page, limit: 1 }),

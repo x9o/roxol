@@ -261,10 +261,10 @@ export function readValueChanges(item) {
     (html) => valuation.parseHistory(html, item, undefined, source, undefined, { allowEmpty: true }), 120);
 }
 
-export async function tradeObservations({ assetId, page }) {
-  const source = `https://routility.io/web/item-trades/${assetId}?kind=trade&range=all&limit=20&page=${page}`;
-  const data = await market.readTradeHistory(assetId, page);
-  return { assetId, source, ...data, ...(data.status === "ok" ? {
+export async function tradeObservations({ assetId, page, range = "all" }) {
+  const source = market.tradeHistoryUrl(assetId, page, undefined, range);
+  const data = await market.readTradeHistory(assetId, page, range);
+  return { assetId, range, source, ...data, ...(data.status === "ok" ? {
     evidenceType: "ownership_transfer_observation", pageSize: 20,
     hasMore: data.page < data.pages, returnedTrades: data.trades.length,
   } : { page }) };

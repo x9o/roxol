@@ -78,6 +78,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Compare assigned provider Values in the shared item profile. Report RoUtility minus Rolimon's in Robux and as a percentage of Rolimon's Value when both are assigned.
 - [x] Report observed 7- and 30-day comparable trade frequency and historical fee-adjusted OP distributions in trade context. Use dated Rolimon's assigned Values and report proof and pricing coverage.
 - [x] Include 7- and 30-day sales frequency, green sales percentages, Rolimon's Value and RAP changes, and reseller depth in the shared profile.
+- [x] Return a 0–100 trade demand rating in both shared profile entry points, based on distinct 30-day RoUtility swap observations per 1,000 tracked copies compared with similarly priced Limiteds. Expose the 30-day observation feed in `get_trade_observations`.
 - [ ] Include total, circulating, and available supply where supported.
   - [x] Include Rolimon's total, available, and premium copy counts and RoUtility's reported copy counts with source and coverage.
   - [ ] Add circulating copies when a source can identify actively traded copies with known coverage. Report circulation as unsupported in the meantime.
