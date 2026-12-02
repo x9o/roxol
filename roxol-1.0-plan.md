@@ -78,7 +78,9 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Compare assigned provider Values in the shared item profile. Report RoUtility minus Rolimon's in Robux and as a percentage of Rolimon's Value when both are assigned.
 - [x] Report observed 7- and 30-day comparable trade frequency and historical fee-adjusted OP distributions in trade context. Use dated Rolimon's assigned Values and report proof and pricing coverage.
 - [x] Include 7- and 30-day sales frequency, green sales percentages, Rolimon's Value and RAP changes, and reseller depth in the shared profile.
-- [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.
+- [ ] Include total, circulating, and available supply where supported.
+  - [x] Include Rolimon's total, available, and premium copy counts and RoUtility's reported copy counts with source and coverage.
+  - [ ] Add circulating copies when a source can identify actively traded copies with known coverage. Report circulation as unsupported in the meantime.
 - [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
 - [x] Match active or disputed stolen-item reports by exact UAID in `get_trade_context`. Show ownership observations as context for corroborating reports.
 - [x] Keep the existing exact-UAID risk signals on individual copies in trade context and copy history.

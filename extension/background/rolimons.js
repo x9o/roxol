@@ -67,6 +67,18 @@ const RoxolRolimons = (() => {
     return Number.isFinite(average) ? average : null;
   }
 
+  function readSupply(html) {
+    function readCount(label) {
+      const field = new RegExp(`>\\s*${label}\\s*<\\/[^>]+>(?:\\s*<[^>]+>)*\\s*((?:\\d{1,3}(?:,\\d{3})+|\\d+))\\s*<`, "i");
+      return amount(priceOf(field.exec(html)?.[1]));
+    }
+    return {
+      totalCopies: readCount("Total Copies"),
+      availableCopies: readCount("Available Copies"),
+      premiumCopies: readCount("Premium Copies"),
+    };
+  }
+
   function chartData(html) {
     const json = /\b(?:var|let|const)\s+item_sales\s*=\s*(\{[^<]*?\})\s*;/.exec(html)?.[1];
     if (!json) return null;
@@ -128,7 +140,7 @@ const RoxolRolimons = (() => {
     };
   }
 
-  return { itemIndex, readDailySales, readSales };
+  return { itemIndex, readDailySales, readSupply, readSales };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = RoxolRolimons;

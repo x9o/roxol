@@ -39,6 +39,13 @@ function currentRap(stats, resale) {
   return { source: null, status: "unavailable", checkedAt: null, amount: null, provider: null };
 }
 
+function roUtilitySupply(snapshot) {
+  const { copies = null, premiumCopies = null, existingCopies = null } = snapshot.data ?? {};
+  const status = snapshot.status === "ok" && copies === null && premiumCopies === null && existingCopies === null
+    ? "not_reported" : snapshot.status;
+  return { ...provenance(snapshot), status, copies, premiumCopies, existingCopies };
+}
+
 export async function getItemProfile(item, statsRequest = getItemStats(item)) {
   const resaleRequest = market.readResale(item);
   const [stats, resale, summary] = await Promise.all([
@@ -52,6 +59,11 @@ export async function getItemProfile(item, statsRequest = getItemStats(item)) {
     valuations,
     valuationComparison: compareValuations(valuations),
     rap: currentRap(stats, resale),
+    supply: {
+      rolimons: stats.rolimonsSupply,
+      routility: roUtilitySupply(routility),
+      circulatingCopies: { status: "unsupported", count: null },
+    },
     robloxResellerDepth,
     windows: summary.windows,
   };

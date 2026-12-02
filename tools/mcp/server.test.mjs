@@ -295,7 +295,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
     }, bundles: { "12345": ["Fixture Face", "", 14000, 15000, 15000, 3, 2, -1, -1, -1] } });
     if (url.pathname === "/api/public/items") return Response.json({ items: [
-      { id: assetId, name: "Silver King of the Night", rap: 10000, value: 0, copies: 220 },
+      { id: assetId, name: "Silver King of the Night", rap: 10000, value: 0, copies: 220, premiumCopies: 12, existing: 310 },
       { id: biaId, name: biaName, rap: 9500, value: 8000 },
       { id: fedoraId, name: fedoraName, rap: 9000, value: 12000 },
       { id: iceValkId, name: "Ice Valkyrie", rap: 105000, value: 150000 },
@@ -330,6 +330,20 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       ...(url.pathname === "/v1/bundles/12345/details"
         ? { collectibleItemDetail: { collectibleItemId: bundleCollectibleId } } : {}),
     });
+    if (url.pathname === `/item/${biaId}`) return new Response(`
+      <h6>Available Copies</h6><h5>39,073</h5>
+      <h6>Avg Daily Sales</h6><h5>11.70</h5>
+      <h2>Ownership</h2>
+      <div class="label">Total Copies</div><div><span>72,346</span></div>
+      <div>Available Copies</div><div>39,073</div>
+      <div>Premium Copies</div><div>8,519</div>
+    `);
+    if (url.pathname === `/item/${fedoraId}`) return new Response(`
+      <h6>Available Copies</h6><h5>0</h5>
+      <div>Total Copies</div><div>12,34</div>
+    `);
+    if (url.pathname === `/item/${iceValkId}`) return new Response("<h6>Avg Daily Sales</h6><h5>1</h5>");
+    if (url.pathname === "/item/777" || url.pathname === "/bundle/12345") return new Response(null, { status: 404 });
     if (url.pathname.startsWith("/item/")) return new Response(null, { status: 403 });
     if (url.pathname.startsWith("/item-value-changes/")) {
       if (url.pathname.endsWith(`/${fedoraId}`)) {
@@ -738,6 +752,30 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(profile.rap, { source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt,
     provider: "rolimons", status: "ok", amount: 10000 });
   assert.deepEqual(profile.robloxResellerDepth, depth);
+  assert.deepEqual(profile.supply.rolimons, {
+    source: `https://www.rolimons.com/item/${assetId}`, checkedAt: null, status: "unavailable", httpStatus: 403,
+    totalCopies: null, availableCopies: null, premiumCopies: null,
+  });
+  assert.deepEqual(profile.supply.routility, {
+    source: stats.routility.source, checkedAt: stats.routility.checkedAt, status: "ok",
+    copies: 220, premiumCopies: 12, existingCopies: 310,
+  });
+  assert.deepEqual(profile.supply.circulatingCopies, { status: "unsupported", count: null });
+  const biaStats = await call("get_item_stats", { id: biaId });
+  assert.deepEqual(biaProfile.supply.rolimons, {
+    source: `https://www.rolimons.com/item/${biaId}`, checkedAt: biaStats.rolimonsDailySales.checkedAt, status: "ok",
+    totalCopies: 72346, availableCopies: 39073, premiumCopies: 8519,
+  });
+  assert.deepEqual(biaStats.rolimonsSupply, biaProfile.supply.rolimons);
+  assert.equal(biaStats.rolimonsDailySales.average, 11.7);
+  assert.equal(urls.filter((url) => url === biaStats.rolimonsSupply.source).length, 1);
+  assert.equal(biaProfile.supply.routility.status, "not_reported");
+  assert.equal(fedoraProfile.supply.rolimons.status, "ok");
+  assert.equal(fedoraProfile.supply.rolimons.availableCopies, 0);
+  assert.equal(fedoraProfile.supply.rolimons.totalCopies, null);
+  assert.equal(iceValkProfile.supply.rolimons.status, "not_reported");
+  assert.equal(bundleProfile.supply.routility.status, "unsupported");
+  assert.equal(unknownProfile.supply.rolimons.status, "not_found");
   assert.equal(bundleProfile.valuations.routility.status, "unsupported");
   assert.equal(bundleProfile.robloxResellerDepth.totalActiveListings, 0);
   assert.equal(unknownProfile.rap.amount, null);
@@ -756,6 +794,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   }
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.robloxResellerDepth, partialDepth);
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.valuationComparison, biaProfile.valuationComparison);
+  assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.supply, biaProfile.supply);
   const opposing = await call("get_trade_context", {
     give: { items: [assetId] }, receive: { items: [biaId], robux: 1000 }, proofLimit: 0, discussionLimit: 0,
   });

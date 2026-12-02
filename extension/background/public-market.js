@@ -9,7 +9,7 @@ const RoxolPublicMarket = (() => {
   const resaleCache = new Map();
   const itemFeedCache = new Map();
   const utilityCache = new Map();
-  const dailySalesCache = new Map();
+  const itemPageCache = new Map();
   const salesCache = new Map();
   const tradeHistoryCache = new Map();
   const listingCache = new Map();
@@ -108,16 +108,22 @@ const RoxolPublicMarket = (() => {
         .catch(() => ({ status: "unavailable" })), 60, itemTTL);
   }
 
-  function readDailySales(item) {
+  function readItemPage(item) {
     const key = keyOf(item);
     const url = details.profile_url(item.id, null, { isBundle: item.kind === "bundle" });
-    return cached(dailySalesCache, key) || remember(dailySalesCache, key,
+    return cached(itemPageCache, key) || remember(itemPageCache, key,
       request(url, {}, "text").then(({ data, status }) => ({
         average: data ? rolimons.readDailySales(data) : null,
+        supply: data ? rolimons.readSupply(data) : null,
         source: url,
         checkedAt: Date.now(),
         ...(status === 200 || status === 404 ? {} : { status: "unavailable", httpStatus: status }),
-      })).catch(() => ({ status: "unavailable" })), 600, itemTTL);
+      })).catch(() => ({ status: "unavailable", source: url })), 600, itemTTL);
+  }
+
+  async function readDailySales(item) {
+    const { supply, ...dailySales } = await readItemPage(item);
+    return dailySales.checkedAt === undefined ? { status: "unavailable" } : dailySales;
   }
 
   function readBestListing(item) {
@@ -311,7 +317,7 @@ const RoxolPublicMarket = (() => {
             name: label(row.name), acronym: label(row.acr), rap: count(row.rap), value: count(row.value),
             demand: label(row.demand), trend: label(row.trend), projected: flag(row.projected),
             hyped: flag(row.hyped), bestPrice: count(row.bestPrice), copies: count(row.copies),
-            premiumCopies: count(row.premiumCopies), usdEstimate: number(row.usd),
+            premiumCopies: count(row.premiumCopies), existingCopies: count(row.existing), usdEstimate: number(row.usd),
             priceBasis: label(row.priceBasis),
           }]];
         }));
@@ -328,7 +334,7 @@ const RoxolPublicMarket = (() => {
 
   return {
     request, cached, remember, itemTTL, failureTTL, catalogUrl, utilityFeed, readUtility, readItemFeed, withItemMetadata,
-    readTrackedSales, readDailySales, readBestListing, readDetails, readResale, fetchTradeHistory, readTradeHistory,
+    readTrackedSales, readItemPage, readDailySales, readBestListing, readDetails, readResale, fetchTradeHistory, readTradeHistory,
   };
 })();
 

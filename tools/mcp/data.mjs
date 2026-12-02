@@ -79,11 +79,14 @@ async function itemStats(item, detail) {
       resale.rap ?? (await utilityRequest)?.items?.get(item.id)?.rap);
     return resellerDepth(item, id && !idOf(id) ? id : null, listing.source ?? catalog, row?.value, rap);
   });
-  const [feed, utility, native, listing, dailySales, resellerSnapshot] = await Promise.all([
-    feedRequest, utilityRequest, detail, bestListing, market.readDailySales(item), depth,
+  const [feed, utility, native, listing, itemPage, resellerSnapshot] = await Promise.all([
+    feedRequest, utilityRequest, detail, bestListing, market.readItemPage(item), depth,
   ]);
   const row = feed?.get(keyOf(item));
   const utilityRow = utility?.items?.get(item.id);
+  const pageSource = itemPage.status === "unavailable" ? unavailable(itemPage.source, itemPage.httpStatus)
+    : observed(itemPage.source, itemPage.checkedAt);
+  const { totalCopies = null, availableCopies = null, premiumCopies = null } = itemPage.supply ?? {};
   return {
     item,
     rolimons: snapshot(rolimonsFeed, row && {
@@ -91,10 +94,13 @@ async function itemStats(item, detail) {
       demand: row.demand, demandRating: row.demand ? row.demandRating : null,
       trend: row.trend, projected: row.projected, rare: row.rare, checkedAt: row.checkedAt,
     }, !!feed, feed ? new Date(feed.values().next().value.checkedAt).toISOString() : null),
-    rolimonsDailySales: dailySales.source && dailySales.status !== "unavailable"
-      ? { ...observed(dailySales.source, dailySales.checkedAt), average: dailySales.average }
-      : unavailable(dailySales.source ?? vendor.RolimonsItemDetails.profile_url(item.id, null, { isBundle: item.kind === "bundle" }),
-        dailySales.httpStatus),
+    rolimonsDailySales: itemPage.status === "unavailable" ? pageSource : { ...pageSource, average: itemPage.average },
+    rolimonsSupply: {
+      ...pageSource, checkedAt: pageSource.checkedAt ?? null,
+      status: pageSource.status === "ok" && [totalCopies, availableCopies, premiumCopies].every((count) => count === null)
+        ? itemPage.supply ? "not_reported" : "not_found" : pageSource.status,
+      totalCopies, availableCopies, premiumCopies,
+    },
     routility: utility?.status === "unavailable" ? unavailable(utilityFeed, utility.httpStatus)
       : utility ? snapshot(utilityFeed, utilityRow, true, utility.checkedAt)
         : { status: "unsupported", source: utilityFeed },
