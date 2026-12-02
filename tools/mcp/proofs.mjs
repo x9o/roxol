@@ -3,7 +3,7 @@ import { z } from "zod";
 import targets from "../../extension/shared/market_targets.js";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
-import { shapeFor } from "../overpay/stats.mjs";
+import { shapeFor, validBasket } from "../overpay/stats.mjs";
 
 export const proofOrigin = Object.freeze({
   name: "`value-requests` channel in Rolimon's official Discord",
@@ -200,6 +200,58 @@ export function withProofDirection(proof) {
   const standaloneSide = [0, 1].find((side) => shapeFor(baskets, side) === "one-for-many");
   return { ...proof, direction: standaloneSide === undefined ? null :
     baskets.map((_, side) => side === standaloneSide ? "downgrade" : "upgrade") };
+}
+
+export function groupProofEvidence(candidates) {
+  const groups = new Set();
+  const byKey = new Map();
+  for (const { keys, evidence } of candidates) {
+    const matches = new Set(keys.map((key) => byKey.get(key)).filter(Boolean));
+    const group = { keys: new Set(keys), evidence: [evidence] };
+    for (const previous of matches) {
+      groups.delete(previous);
+      for (const key of previous.keys) group.keys.add(key);
+      group.evidence.push(...previous.evidence);
+    }
+    groups.add(group);
+    for (const key of group.keys) byKey.set(key, group);
+  }
+  return [...groups].map(({ evidence }) => evidence);
+}
+
+export function comparableProofGroups(posts, pagePostIds, itemKeys, screenshots) {
+  const candidates = [];
+  for (const post of posts) {
+    const review = post.reviewed ?? (post.baskets ? post : null);
+    const images = screenshots?.forPost(post.postId) ?? [];
+    for (const proof of [...(review ? [review] : []), ...images.filter(({ status }) => status === "indexed")]) {
+      const { baskets, tradeId, evidenceSha256 } = proof;
+      if (baskets?.length !== 2 || !baskets.every(validBasket) ||
+          !baskets.some((basket) => basket.some((item) => itemKeys.includes(targets.keyOf(item))))) continue;
+      const hashes = (Array.isArray(evidenceSha256) ? evidenceSha256 : [evidenceSha256]).filter(Boolean);
+      const keys = hashes.map((hash) => `image:${hash.toLowerCase()}`);
+      if (tradeId) keys.push(`trade:${tradeId}`);
+      const reference = { postId: post.postId, ...(proof === review ? { reviewed: true } : { attachment: proof.attachment }) };
+      candidates.push({ keys, evidence: { order: candidates.length, reference, tradeId } });
+    }
+  }
+
+  const records = [];
+  let conflictingGroups = 0;
+  for (const group of groupProofEvidence(candidates)) {
+    const ids = new Set(group.map(({ tradeId }) => tradeId).filter(Boolean));
+    if (ids.size > 1) {
+      conflictingGroups++;
+      continue;
+    }
+    const ordered = group.toSorted((a, b) => a.order - b.order);
+    const evidence = ordered.map(({ reference }) => reference);
+    const [tradeId] = ids;
+    records.push({ order: ordered[0].order, representative: evidence[0], evidence, ...(tradeId ? { tradeId } : {}) });
+  }
+  return { total: records.length, evidenceCount: candidates.length, conflictingGroups,
+    records: records.sort((a, b) => a.order - b.order).flatMap(({ order, ...group }) =>
+      pagePostIds.has(group.representative.postId) ? [group] : []) };
 }
 
 export function createFaceAliases() {

@@ -86,6 +86,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +
+    "Use comparableProofs.records to count each known trade once. Groups link reviewed proofs and indexed screenshots by shared image hash or Roblox trade ID and appear on the page containing their representative post. Total, evidenceCount, and conflictingGroups describe the full matched set. The top-level records retain the original posts. " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
     "Prioritise recency, trade direction and the current Value cycle over sample size. " +
     "Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.",
@@ -103,7 +104,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
         if (!item) return { instanceId, query, status: search.status === "ok" ? "not_found" : search.status, sources: search.sources };
       }
       const result = await tradeProofs(proofs, { id: item.id, kind: item.kind },
-        { ...args, inferKind: Boolean(numericId && !kind), itemName: item.name, itemAcronym: item.acronym }, readLiveProofs, proofOptions);
+        { ...args, inferKind: Boolean(numericId && !kind), itemName: item.name, itemAcronym: item.acronym,
+          includeComparableProofs: true }, readLiveProofs, proofOptions);
       if (result.records) result.records = result.records.map(({ reviewed, screenshots, ...record }) => ({
         ...(record.baskets ? withProofDirection(record) : record),
         ...(reviewed ? { reviewed: withProofDirection(reviewed) } : {}),

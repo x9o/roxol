@@ -2,7 +2,7 @@ import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 import valuation from "../../extension/shared/trade-valuations.js";
 import vendor from "../../extension/vendor/nevos/rolimons_item_details.js";
-import { proofOrigin } from "./proofs.mjs";
+import { comparableProofGroups, proofOrigin } from "./proofs.mjs";
 import { resellerDepth } from "./reseller-depth.mjs";
 import { iso } from "./market-metrics.mjs";
 
@@ -298,15 +298,16 @@ export async function copyHistory({ uaid, collectibleInstanceId, page, limit }) 
   return records ? { ...metadata, ...pageOf(records, page, limit) } : { ...metadata, copy: lookup };
 }
 
-function pageOfProofs(records, page, limit) {
+function uniqueProofPosts(records) {
   const unique = new Map();
   for (const record of records) {
     if (!unique.has(record.postId)) unique.set(record.postId, record);
   }
-  return pageOf(Array.from(unique.values()), page, limit);
+  return [...unique.values()];
 }
 
-export async function tradeProofs(proofs, item, { page, limit, readScreenshots, screenshotOffset = 0, inferKind, itemName, itemAcronym }, readLiveProofs,
+export async function tradeProofs(proofs, item, { page, limit, readScreenshots, screenshotOffset = 0, inferKind, itemName, itemAcronym,
+  includeComparableProofs }, readLiveProofs,
   { readAliases, screenshots } = {}) {
   const needsAliases = inferKind || item.kind === "bundle" || proofs?.records.length || screenshots?.byItem.size;
   let aliases = needsAliases ? await readAliases?.() : null;
@@ -346,6 +347,7 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
 
   const { records: liveRecords = [], count: providerCount, ...provider } = discord;
   let result;
+  let records;
   if (liveRecords.length || discord.status === "ok" && !reviewed.length && !indexed.size) {
     const posts = new Map();
     for (const record of reviewed) {
@@ -359,8 +361,9 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
       const reviewed = posts.get(record.postId);
       posts.set(record.postId, { ...record, ...(reviewed?.baskets ? { reviewed } : {}) });
     }
+    records = [...posts.values()].sort(recentFirst);
     result = { item, ...observed(discord.source, Date.parse(discord.checkedAt) || Date.now()), evidenceType: "discord_proof_post",
-      providerCount: count(providerCount), ...pageOfProofs([...posts.values()].sort(recentFirst), page, limit) };
+      providerCount: count(providerCount) };
   } else {
     const source = proofOrigin.url;
     if (!proofs && !indexed.size) {
@@ -368,16 +371,16 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
         ...(provider.partial ? { partial: true } : {}) };
     }
     const reviewedPosts = new Set(reviewed.map(({ postId }) => postId));
-    const records = [...reviewed, ...[...indexed.values()].filter(({ postId }) => !reviewedPosts.has(postId))]
+    records = uniqueProofPosts([...reviewed, ...[...indexed.values()].filter(({ postId }) => !reviewedPosts.has(postId))]
       .sort((a, b) => recentFirst({ ...a, postedAt: a.completedAtReported ?? a.postedAt },
-        { ...b, postedAt: b.completedAtReported ?? b.postedAt }));
+        { ...b, postedAt: b.completedAtReported ?? b.postedAt })));
     result = { item, ...observed(source, proofs?.loadedAt ?? Date.now()),
-      evidenceType: reviewed.length || !indexed.size ? "reviewed_screenshot" : "indexed_screenshot",
-      ...pageOfProofs(records, page, limit) };
+      evidenceType: reviewed.length || !indexed.size ? "reviewed_screenshot" : "indexed_screenshot" };
   }
 
+  const pagination = pageOf(records, page, limit);
   let position = 0;
-  result.records = await Promise.all(result.records.map(async (record) => {
+  pagination.records = await Promise.all(pagination.records.map(async (record) => {
     const stored = screenshots?.forPost(record.postId) ?? [];
     const known = new Set(stored.map(({ attachment }) => attachment));
     const attachments = [...new Set(record.attachments)];
@@ -390,5 +393,8 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
     return { ...record, discordUrl: `${proofOrigin.url}/${record.postId}`, ...(evidence.length ? { screenshots: evidence } : {}),
       ...(readScreenshots && unprocessed ? { moreScreenshots: true } : {}) };
   }));
-  return { ...result, proofOrigin, discord: provider, ...(provider.partial ? { partial: true } : {}) };
+  const comparables = includeComparableProofs ? comparableProofGroups(records,
+    new Set(pagination.records.map(({ postId }) => postId)), keys, screenshots) : null;
+  return { ...result, ...pagination, ...(comparables ? { comparableProofs: comparables } : {}),
+    proofOrigin, discord: provider, ...(provider.partial ? { partial: true } : {}) };
 }

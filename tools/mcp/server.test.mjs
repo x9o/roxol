@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { tradeProofs } from "./data.mjs";
-import { createFaceAliases, createNevosProofClient, loadProofs, proofRobux } from "./proofs.mjs";
+import { comparableProofGroups, createFaceAliases, createNevosProofClient, loadProofs, proofRobux } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
 import { createCommunityDiscussionClient } from "./community-discussions.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
@@ -53,9 +53,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const unavailableAttachment = reference(newerId, unavailableId);
   const tradeCaption = "SKOTN / Other Limited\nTrade screenshot";
   const indexDirectory = await mkdtemp(path.join(tmpdir(), "roxol-screenshot-index-"));
+  const repostFile = path.join(indexDirectory, `${newerId}-discord-${partialId}.json`);
+  const separateFile = path.join(indexDirectory, `${newerId}-discord-${unavailableId}.json`);
   t.after(async () => {
     await rm(path.join(indexDirectory, `${postId}-discord-${imageId}.json`), { force: true });
     await rm(path.join(indexDirectory, `${postId}-123456.json`), { force: true });
+    await rm(repostFile, { force: true });
+    await rm(separateFile, { force: true });
     await rmdir(indexDirectory);
   });
   const file = path.join(await mkdtemp(path.join(tmpdir(), "roxol-mcp-")), "pilot.json");
@@ -107,6 +111,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text",
         text: JSON.stringify({
           status: imageStatus,
+          tradeId: "777001",
           sideA: { items: [item("Silver King of the Night", 10000, null, { quantity: 2 })],
             itemTotals: { rap: null, value: 24000, displayedPrice: 20000 },
             robux: { amount: 20, basis: "offered" } },
@@ -758,6 +763,11 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const { direction, ...storedScreenshot } = screenshot;
   assert.equal(direction, null);
   assert.equal(screenshot.status, "indexed");
+  assert.equal(screenshot.tradeId, "777001");
+  assert.deepEqual(parsed.comparableProofs, { total: 2, evidenceCount: 2, conflictingGroups: 0, records: [
+    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }] },
+    { representative: { postId, attachment }, evidence: [{ postId, attachment }], tradeId: "777001" },
+  ] });
   assert.equal(screenshot.priceBasis, "screenshot");
   assert.equal(screenshot.baskets[0][0].quantity, 2);
   assert.deepEqual(screenshot.baskets[1].map(({ kind, id }) => [kind, id]), [["bundle", "12345"], ["asset", "10"]]);
@@ -790,9 +800,37 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(restored.records[0].screenshots, [storedScreenshot]);
   const saved = JSON.parse(await readFile(path.join(indexDirectory, `${postId}-discord-${imageId}.json`), "utf8"));
   const legacyAttachment = "https://nevos-extension.com/api/proofs/images/123456";
-  await writeFile(path.join(indexDirectory, `${postId}-123456.json`), JSON.stringify({ ...saved, attachment: legacyAttachment }));
+  await writeFile(path.join(indexDirectory, `${postId}-123456.json`), JSON.stringify({ ...saved, tradeId: undefined, attachment: legacyAttachment }));
   const migrated = await createScreenshotIndex(screenshotOptions);
-  assert.deepEqual(migrated.forPost(postId), [{ ...storedScreenshot, attachment: legacyAttachment }, storedScreenshot]);
+  const { tradeId: _tradeId, ...legacyScreenshot } = storedScreenshot;
+  assert.deepEqual(migrated.forPost(postId), [{ ...legacyScreenshot, attachment: legacyAttachment }, storedScreenshot]);
+
+  await writeFile(repostFile, JSON.stringify({ ...saved, postId: newerId, attachment: partialAttachment,
+    evidenceSha256: "a".repeat(64) }));
+  await writeFile(separateFile, JSON.stringify({ ...saved, postId: newerId, attachment: unavailableAttachment,
+    tradeId: undefined, evidenceSha256: "b".repeat(64) }));
+  const reposted = await createScreenshotIndex(screenshotOptions);
+  const groupedPage = (page) => tradeProofs(proofs, { kind: "asset", id: assetId },
+    { page, limit: 1, includeComparableProofs: true }, readLiveProofs, { readAliases, screenshots: reposted });
+  const [firstGroupPage, secondGroupPage] = await Promise.all([groupedPage(1), groupedPage(2)]);
+  assert.deepEqual(firstGroupPage.records.map(({ postId }) => postId), [newerId]);
+  assert.deepEqual(firstGroupPage.comparableProofs, { total: 3, evidenceCount: 5, conflictingGroups: 0, records: [
+    { representative: { postId: newerId, attachment: partialAttachment }, tradeId: "777001", evidence: [
+      { postId: newerId, attachment: partialAttachment },
+      { postId, attachment: legacyAttachment },
+      { postId, attachment },
+    ] },
+    { representative: { postId: newerId, attachment: unavailableAttachment },
+      evidence: [{ postId: newerId, attachment: unavailableAttachment }] },
+  ] });
+  assert.deepEqual(secondGroupPage.comparableProofs.records, [
+    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }] },
+  ]);
+  const contradictory = { ...storedScreenshot, tradeId: "777002" };
+  assert.deepEqual(comparableProofGroups([{ postId }], new Set([postId]), [`asset:${assetId}`],
+    { forPost: () => [storedScreenshot, contradictory] }), {
+    total: 0, evidenceCount: 2, conflictingGroups: 1, records: [],
+  });
 
   const context = await call("get_trade_context", {
     give: { items: ["SKOTN", { query: "Silver King of the Night", uaid }], robux: 100 },

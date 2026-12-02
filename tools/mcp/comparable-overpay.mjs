@@ -1,7 +1,7 @@
 import targets from "../../extension/shared/market_targets.js";
 import overpay from "../../extension/shared/item-overpay.js";
 import { shapeFor, validBasket } from "../overpay/stats.mjs";
-import { proofRobux } from "./proofs.mjs";
+import { groupProofEvidence, proofRobux } from "./proofs.mjs";
 
 const { keyOf } = targets;
 const { currentPrice, distribution, recentDays } = overpay;
@@ -85,29 +85,15 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
       const net = reason ? null : receive - give + robux;
       if (!reason && !Number.isSafeInteger(net)) reason = "invalid_overpay";
       candidates.push({
-        hashes,
-        sample: { postId, ...(proof.attachment ? { attachment: proof.attachment } : {}), match, at,
+        keys: hashes,
+        evidence: { postId, ...(proof.attachment ? { attachment: proof.attachment } : {}), match, at,
           dateBasis: reviewedDate ? "reported_completion" : "discord_post",
           overpay: reason ? null : net, ...(reason ? { reason } : {}) },
       });
     }
   }
 
-  // A reviewed export can link several images from the same trade.
-  const groups = new Set();
-  const byHash = new Map();
-  for (const { hashes, sample } of candidates) {
-    const matches = new Set(hashes.map((hash) => byHash.get(hash)).filter(Boolean));
-    const group = { hashes: new Set(hashes), samples: [sample] };
-    for (const previous of matches) {
-      groups.delete(previous);
-      for (const hash of previous.hashes) group.hashes.add(hash);
-      group.samples.push(...previous.samples);
-    }
-    groups.add(group);
-    for (const hash of group.hashes) byHash.set(hash, group);
-  }
-  const samples = [...groups].map(({ samples }) => {
+  const samples = groupProofEvidence(candidates).map((samples) => {
     const priced = samples.filter(({ overpay }) => overpay != null);
     const choices = priced.length ? priced : samples;
     const best = choices.find(({ dateBasis }) => dateBasis === "reported_completion") ?? choices[0];

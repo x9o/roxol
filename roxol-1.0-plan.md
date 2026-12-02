@@ -28,7 +28,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Extract structured baskets, quantities, and Robux from proof screenshots when screenshot reading is enabled. Return fee-adjusted differences where the displayed pricing basis and fee inputs support them.
 - [x] Merge overlapping live, indexed, and reviewed evidence by Discord post ID in live results.
 - [x] Return structured upgrade or downgrade direction for comparable proofs.
-- [ ] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
+- [x] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
 - [ ] Return median OP, OP range, and lowball frequency in MCP proof results.
 
 ### `get_copy_history`
