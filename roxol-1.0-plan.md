@@ -98,7 +98,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
 - [ ] Apply the shared assessment guide once it is available and incorporate the new market and UAID signals.
-- [ ] Remove confidence ratings from the output.
+- [x] Remove confidence ratings from the output.
 
 ## 5. Create the outbound skill
 
