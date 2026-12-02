@@ -107,6 +107,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Default inbound verdicts to profit-maximizing trading, adjust evidence weights for stated Robux, keep, or upgrade goals, and give one conditional line when an unstated goal would change a borderline verdict. Update the installable ZIP.
 - [x] Add swap-velocity ratings and coverage checks to the evidence ranking, label projected or unreliable RAP fallbacks in the math, and update the installable ZIP.
 - [x] Default to a decisive verdict on routine trades, limit follow-ups to verdict-changing gaps, scale proof review to the trade, and update the installable ZIP.
+- [x] Use the profile’s swap-velocity rating in the shared item assessment and inbound verdict workflow, and update the installable ZIP.
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
   - [x] Evaluate RAP-only downgrades using trade-side evidence for swap demand and Marketplace sales for resale liquidity and RAP reliability. Keep nominal premiums distinct from evidence that the terms compensate for a downgrade.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
