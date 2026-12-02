@@ -281,7 +281,7 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
   const received = receive ? sideTotals(entries.slice(givenCount), items, receive.robux, Math.round(receive.robux * 0.7)) : null;
   const difference = (field) => haveOffers && given[field] != null && received[field] != null
     ? received[field] - given[field] : null;
-  const comparables = proofLimit && haveOffers ? comparableOverpay({
+  const comparables = proofLimit && haveOffers ? await comparableOverpay({
     given, received, proofRecords, tradeId, feed: resolved.length ? await market.readItemFeed() : null,
   }) : null;
   return {

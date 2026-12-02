@@ -45,6 +45,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const oldDiscussionId = "1460000000000000002";
   const fedoraDiscussionId = "1460000000000000003";
   const newerId = "1450000001000000000";
+  const pricedPostId = "1450000002000000000";
   const imageId = "1500000000000000001";
   const partialId = "1500000000000000002";
   const unavailableId = "1500000000000000003";
@@ -66,6 +67,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   });
   const file = path.join(await mkdtemp(path.join(tmpdir(), "roxol-mcp-")), "pilot.json");
   t.after(() => rm(file).then(() => rmdir(path.dirname(file))));
+  const changedRecently = Math.floor(Date.now() / 1000) - 3600;
   const entry = {
     id: postId, link, date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
     participants: ["Sender", "Receiver"],
@@ -76,10 +78,15 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await assert.rejects(loadProofs(file), /Invalid reviewed public proof/);
   await writeFile(file, JSON.stringify({ pricedTrades: [
     { ...entry, date: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), robux: [10, null] },
-    entry, { id: "skip", status: "conflict" },
+    entry, { id: "skip", status: "conflict" }, {
+      ...entry, id: pricedPostId, link: `https://discord.com/channels/415246288779608064/535250426061258753/${pricedPostId}`,
+      date: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      baskets: [[{ kind: "asset", id: fedoraId, quantity: 2 }], [{ kind: "asset", id: iceValkId, quantity: 1 }]],
+      robux: [100, 200], robuxBasis: "offered", hashes: ["e".repeat(64)],
+    },
   ] }));
   const proofs = await loadProofs(file);
-  assert.equal(proofs.records.length, 2);
+  assert.equal(proofs.records.length, 3);
   assert.equal("participants" in proofs.records[0], false);
 
   const originalFetch = globalThis.fetch;
@@ -325,6 +332,12 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     });
     if (url.pathname.startsWith("/item/")) return new Response(null, { status: 403 });
     if (url.pathname.startsWith("/item-value-changes/")) {
+      if (url.pathname.endsWith(`/${fedoraId}`)) {
+        return new Response(`var value_changes = [[1763769600,"${fedoraId}",1,1,18000,20000],[${changedRecently},"${fedoraId}",1,1,20000,12000]];`);
+      }
+      if (url.pathname.endsWith(`/${iceValkId}`)) {
+        return new Response(`var value_changes = [[1763769600,"${iceValkId}",1,1,45000,50000],[${changedRecently},"${iceValkId}",1,1,50000,120000]];`);
+      }
       return new Response(`var value_changes = [[1763769600,"${assetId}",1,1,13000,12000]];`);
     }
     if (url.pathname.startsWith("/itemsales/")) {
@@ -1226,13 +1239,28 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(reviewedContext.comparableOverpay.median, null);
   assert.equal(reviewedContext.comparableOverpay.samples[0].reason, "unknown_robux_or_fee");
   assert.equal(reviewedContext.comparableOverpay.diagnostics.pricingFailures, 1);
+  assert.equal(reviewedContext.comparableOverpay.tradeFrequency.windows[0].observedTrades, 1);
+  assert.equal(reviewedContext.comparableOverpay.historicalOverpay.sampleSize, 0);
+  assert.equal(reviewedContext.comparableOverpay.historicalOverpay.unpricedCount, 1);
+  assert.equal(reviewedContext.comparableOverpay.historicalOverpay.samples[0].reason, "unknown_robux_or_fee");
   assert.equal(reviewedContext.items["asset:9"].proofs.postIds[0], postId);
   assert.equal(reviewedContext.sources[reviewedContext.items["asset:9"].proofs.discord].httpStatus, 429);
+  const pricedContext = await call("get_trade_context", {
+    give: { items: [{ id: fedoraId, quantity: 2 }] }, receive: { items: [iceValkId] }, discussionLimit: 0,
+  });
+  const benchmark = pricedContext.comparableOverpay;
+  assert.equal(benchmark.median, 96040);
+  assert.equal(benchmark.tradeFrequency.windows[1].observedTrades, 1);
+  assert.equal(benchmark.historicalOverpay.sampleSize, 1);
+  assert.equal(benchmark.historicalOverpay.median, 10040);
+  assert.equal(benchmark.historicalOverpay.samples[0].postId, pricedPostId);
+  assert.equal(benchmark.historicalOverpay.sources[`asset:${fedoraId}`].status, "ok");
+  assert.equal(pricedContext.items[`asset:${fedoraId}`].profile.historicalOverpay, undefined);
   assert.equal((await client.callTool({ name: "get_item_stats", arguments: { id: "https://example.com" } })).isError, true);
   assert.equal((await originalFetch(endpoint, { method: "POST", headers: { Origin: "https://example.com" } })).status, 403);
 });
 
-test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and report exclusions", () => {
+test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and report exclusions", async () => {
   const now = Date.parse("2026-12-02T00:00:00Z");
   const at = "2026-11-25T00:00:00Z";
   const item = (id, quantity = 1, kind = "asset") => ({ kind, id, quantity });
@@ -1263,8 +1291,15 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
     ["asset:2", { value: null, rap: 475, checkedAt: now }],
     ["bundle:3", { value: 625, checkedAt: now }],
   ]);
-  const stats = comparableOverpay({ given: side(offered, 0), received: side(requested, 100),
-    proofRecords, feed, tradeId: "42", now });
+  const args = { given: side(offered, 0), received: side(requested, 100), proofRecords, feed, tradeId: "42", now };
+  const reads = [];
+  const readHistory = async ({ id }) => {
+    reads.push(id);
+    const time = Date.parse("2026-11-01");
+    const value = id === focal.id ? 1000 : 575;
+    return { status: "ok", changes: [{ time, after: value }] };
+  };
+  const stats = await comparableOverpay({ ...args, readHistory });
   assert.equal(stats.proposedOverpay, 20);
   assert.equal(stats.comparableCount, 2);
   assert.equal(stats.sampleSize, 2);
@@ -1276,12 +1311,57 @@ test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and 
   assert.deepEqual(stats.samples.map(({ match, overpay, dateBasis }) => [match, overpay, dateBasis]), [
     ["exact_baskets", 0, "reported_completion"], ["same_focal_item_and_shape", 100, "discord_post"],
   ]);
+  assert.deepEqual(reads.toSorted(), [focal.id, filler.id]);
+  assert.deepEqual(stats.tradeFrequency.windows.map(({ observedTrades, exactBasketTrades, completionDatedTrades }) =>
+    [observedTrades, exactBasketTrades, completionDatedTrades]), [[0, 0, 0], [2, 1, 1]]);
+  assert.equal(stats.tradeFrequency.windows[1].tradesPerDay, 2 / 30);
+  assert.equal(stats.historicalOverpay.median, 200);
+  assert.deepEqual(stats.historicalOverpay.range, [200, 200]);
+  assert.equal(stats.historicalOverpay.samples.find(({ match }) => match === "same_focal_item_and_shape").reason,
+    "missing_completion_date");
+
+  const moreProofs = new Map(proofRecords);
+  const recentAt = "2026-11-29T00:00:00Z";
+  const recent = proof([offered, requested], [0, 50], "recent", { tradeId: "43", completedAtReported: recentAt });
+  moreProofs.set("recent", { reviewed: recent });
+  moreProofs.set("different-image-same-trade", { screenshots: [{ ...recent, status: "indexed",
+    postedAt: recentAt, evidenceSha256: "different-image" }] });
+  moreProofs.set("ambiguous-date", { reviewed: proof([offered, requested], [0, 0], "ambiguous", {
+    completedAtReported: "2026-11-27",
+  }) });
+  for (const key of ["old", "self"]) {
+    const { reviewed } = proofRecords.get(key);
+    moreProofs.set(`${key}-repost`, { screenshots: [{ ...reviewed, tradeId: undefined, status: "indexed",
+      postedAt: recentAt, evidenceSha256: key.toUpperCase() }] });
+  }
+  const changed = await comparableOverpay({ ...args, proofRecords: moreProofs, async readHistory(item) {
+    const history = await readHistory(item);
+    if (item.id === filler.id) history.changes.push({ time: Date.parse("2026-11-27T12:00:00Z"), after: 600 });
+    return history;
+  } });
+  assert.equal(changed.comparableCount, 4);
+  assert.deepEqual(changed.tradeFrequency.windows.map(({ observedTrades }) => observedTrades), [2, 4]);
+  assert.equal(changed.historicalOverpay.sampleSize, 2);
+  assert.equal(changed.historicalOverpay.unpricedCount, 2);
+  assert.equal(changed.historicalOverpay.median, 217.5);
+  assert.deepEqual(changed.historicalOverpay.quartiles, [208.75, 226.25]);
+  assert.deepEqual(changed.historicalOverpay.range, [200, 235]);
+  assert.equal(changed.historicalOverpay.samples.find(({ postId }) => postId === "ambiguous-date").reason,
+    "missing_dated_assigned_value");
+
+  const unavailable = await comparableOverpay({ ...args, async readHistory() {
+    return { status: "rate_limited", httpStatus: 429 };
+  } });
+  assert.equal(unavailable.sampleSize, 2);
+  assert.equal(unavailable.historicalOverpay.sampleSize, 0);
+  assert.equal(unavailable.historicalOverpay.range, null);
+  assert.equal(unavailable.historicalOverpay.sources[`asset:${filler.id}`].status, "rate_limited");
   proofRecords.delete("exact");
   feed.delete("bundle:3");
-  const unpriced = comparableOverpay({ given: side(offered, 0), received: side(requested, 100),
-    proofRecords, feed, tradeId: "42", now });
+  const unpriced = await comparableOverpay({ ...args, readHistory });
   assert.equal(unpriced.sampleSize, 0);
   assert.equal(unpriced.comparableCount, 1);
+  assert.equal(unpriced.tradeFrequency.windows[1].observedTrades, 1);
   assert.equal(unpriced.samples[0].reason, "missing_market_price");
   assert.deepEqual(unpriced.diagnostics, { candidatesFound: 6, wrongTradeShape: 1, unparsedProofs: 1,
     pricingFailures: 1, outsideWindow: 1, excludedTradePosts: 1 });

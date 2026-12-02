@@ -34,7 +34,7 @@ export async function getHistory(target, items) {
   return parseHistory(await response.text(), target, current, response.url);
 }
 
-export function priceAt(history, date, offsetMinutes) {
+export function priceAt(history, date, offsetMinutes, asOf = Infinity) {
   if (!history) return null;
   const start = Date.parse(date);
   if (!Number.isFinite(start)) return null;
@@ -42,6 +42,7 @@ export function priceAt(history, date, offsetMinutes) {
   // Without a known time zone, cover all plausible UTC times for the civil date.
   const low = dateOnly ? start - (offsetMinutes ?? 840) * 60000 : start;
   const high = dateOnly ? start - (offsetMinutes ?? -720) * 60000 + 86400000 - 1 : start;
+  if (high > asOf) return null;
   const change = history.changes.findLast((entry) => entry.time <= low);
   if (!Number.isSafeInteger(change?.after) || change.after <= 0 ||
       history.changes.some((entry) => entry.time > low && entry.time <= high)) return null;
