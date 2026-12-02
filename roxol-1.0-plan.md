@@ -106,6 +106,8 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
 - [x] Apply the shared assessment guide and incorporate reseller depth, comparable overpay, community discussion, market history summaries, and exact-UAID screening. Include the guide in the installable ZIP.
 - [x] Compare Rolimon's and RoUtility totals on separate bases. Let current or trade-date evidence guide the verdict when the totals disagree, and keep proof comparisons on a matching basis.
+  - [x] Require a common historical price basis for numeric proof comparisons and use qualitative comparisons when comparable prices cannot be recovered.
+- [x] Require historical verdicts to use sales established as preceding completion and liquidity counts from eligible completed days.
 - [x] Remove confidence ratings from the output.
 - [x] Lead with a plain W, L, or FAIR and a few short reasons. Keep the full calculations and evidence checks, and surface only limitations that could change the decision.
 - [x] Use the shared profile for provider valuations, RAP, liquidity, and price changes. Use trade context for basket-level overpay and proofs, and check risk on each identified copy. Update the installable ZIP.
