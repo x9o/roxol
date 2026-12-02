@@ -84,10 +84,10 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 
 ### Shared skill instructions
 
-- [ ] Write one assessment guide for both skills.
-  - [ ] Explain how to select genuinely comparable proofs and judge whether OP compensates for differences between items.
-  - [ ] Explain how to interpret community sentiment, trading slang, emerging demand, and advertised preferences.
-  - [ ] Explain how to resolve conflicting indicators and assess relative item quality and risk of a rise or drop.
+- [x] Write one [assessment guide](skills/shared/item-assessment.md) for both skills.
+  - [x] Explain how to select genuinely comparable proofs and judge whether OP compensates for differences between items.
+  - [x] Explain how to interpret community sentiment, trading slang, emerging demand, and advertised preferences.
+  - [x] Explain how to resolve conflicting indicators and assess relative item quality and risk of a rise or drop.
 
 Use qualitative judgment without an arbitrary weighted score. The shared system runs inside Roxol without a separate AI server.
 
