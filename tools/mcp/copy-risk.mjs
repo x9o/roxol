@@ -47,7 +47,7 @@ export function canCheckReports(uaid) {
   return Boolean(uaid) && Number.isSafeInteger(Number(uaid));
 }
 
-export function matchCopyReport({ uaid }, item, registry, ref) {
+function matchCopyReport({ uaid }, item, registry, ref) {
   if (!uaid) return { status: "no_uaid" };
   if (!canCheckReports(uaid)) return { status: "unsupported_uaid" };
   const source = ref(registry);
@@ -60,7 +60,7 @@ export function matchCopyReport({ uaid }, item, registry, ref) {
     url: `${reportRegistry}/${match.reportId}` };
 }
 
-export function summarizeOwnership(lookup, ref) {
+function summarizeOwnership(lookup, ref) {
   const { status, currentOwner, records, hasMore } = lookup;
   const source = ref(lookup);
   if (status !== "ok") return { status, source };
@@ -92,4 +92,14 @@ export function summarizeOwnership(lookup, ref) {
     status, source, timestamps: observations.size, ambiguousOrHiddenTimestamps: gaps, hasMore,
     ...(latestVisibleOwnerChange ? { latestVisibleOwnerChange } : {}),
   };
+}
+
+export function buildCopyRisk(lookup, copy, item, registry, ref) {
+  const ownership = summarizeOwnership(lookup, ref);
+  const reports = matchCopyReport(copy, item, registry, ref);
+  const flags = reports.url ? [{
+    type: reports.status === "disputed" ? "disputed_stolen_report" : "active_stolen_report",
+    url: reports.url, source: reports.source,
+  }] : [];
+  return { ownership, reports, flags };
 }

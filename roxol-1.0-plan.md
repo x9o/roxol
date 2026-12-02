@@ -34,9 +34,9 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 ### `get_copy_history`
 
 - [x] Retrieve tracked ownership by UAID or collectible instance ID and expose available coverage and lookup status.
-- [ ] Summarize visible owner changes and coverage gaps in standalone copy history.
+- [x] Summarize visible owner changes and coverage gaps in standalone copy history using the same recent observation window as trade context.
 - [ ] Add copy identity mismatch checks to standalone history lookup. Trade-context validation already checks resolved copies against the supplied item and copy IDs.
-- [ ] Match copies against credible stolen-item reports where available.
+- [x] Match exact UAIDs against Rotility stolen-item reports, distinguish active and disputed matches, and expose report coverage.
 
 ### `search_trade_ads`
 

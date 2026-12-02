@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { copyHistory, findItems, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
+import { findItems, getCopyHistory, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
 import { createFaceAliases, loadProofs, proofAttachment, proofOrigin, withProofDirection } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
@@ -77,10 +77,10 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     ({ id, kind, ...args }) => getMarketHistory({ id, kind }, args));
   register("get_trade_observations", "Get a page of public RoUtility ownership-transfer observations. The feed can infer exchanges and cannot confirm completion or side payments.",
     z.strictObject({ assetId: id, page }), tradeObservations);
-  register("get_copy_history", "Get tracked ownership observations for one Roblox Limited copy by UAID or collectible instance UUID, newest first. Use as evidence for poisoning-risk assessment. Tracker coverage can have gaps and ownership history alone cannot establish theft or confirm a copy is safe.",
+  register("get_copy_history", "Get tracked ownership observations for one Roblox Limited copy by UAID or collectible instance UUID, newest first. The copyRisk ownership summary uses the latest 20 tracker records and the current owner observation, independently of the requested page. It shows coverage gaps and brackets the latest visible owner change. Rotility stolen-item reports match the exact UAID and distinguish active from disputed reports. For UUID lookups, report checks require a UAID from the tracker. Check copyRisk.ownership and copyRisk.reports for coverage and use their source indices with the sources array. Tracker observations leave transfer times unknown and cannot establish theft or a trade hold. An empty flags array does not establish that a copy is safe.",
     z.strictObject({ uaid: id.optional(), collectibleInstanceId: collectibleInstanceId.optional(), page, limit })
       .refine(({ uaid, collectibleInstanceId }) => Boolean(uaid) !== Boolean(collectibleInstanceId),
-        "Provide either uaid or collectibleInstanceId."), copyHistory);
+        "Provide either uaid or collectibleInstanceId."), getCopyHistory);
   register("get_player_inventory", "Look up a public Limited inventory on Rolimon's. Provide either a Roblox user ID or an exact Roblox username, such as the @username shown in a trade screenshot. Username matching ignores case and uses only exact matches. Returns asset IDs, observed quantities and individual UAIDs, with Rolimon's reported hold status for each copy. No reported hold does not establish that the copy or account can trade. Optionally filter by assetId. Pages are ordered by asset ID and totals apply to the filter. Private, terminated, unresolved, and unavailable inventories have null totals.",
     z.strictObject({ userId: id.optional(), username: username.optional(), assetId: id.optional(), page, limit })
       .refine(({ userId, username }) => Boolean(userId) !== Boolean(username), "Provide either userId or username."), getPlayerInventory);

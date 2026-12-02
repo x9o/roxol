@@ -24,6 +24,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const biaPostIds = Array.from({ length: 31 }, (_, index) => String(1450000000000000000n + BigInt(index)));
   const uaid = "9007199254740993";
   const collectibleInstanceId = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b3f9";
+  const reportedInstanceId = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b501";
+  const instanceWithoutUaid = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b506";
   const bundleCollectibleId = "5cd2e1f8-8919-4e64-97d3-0f26093ab9a6";
   const biaCollectibleId = "0b8b736f-cf2e-45df-862b-0d6a6a6696ea";
   const resellerRow = (index, price) => ({
@@ -365,13 +367,22 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       if (url.pathname === `/web/uaid/${uaid}` || url.pathname === `/web/ciiid/${collectibleInstanceId}`) {
         return Response.json(copy);
       }
-      const screenedUaid = url.pathname.match(/^\/web\/uaid\/(50[1-5])$/)?.[1];
+      if (url.pathname === `/web/ciiid/${instanceWithoutUaid}`) {
+        return Response.json({ ...copy, uaid: null, ciid: instanceWithoutUaid });
+      }
+      const screenedUaid = url.pathname === `/web/ciiid/${reportedInstanceId}` ? "501"
+        : url.pathname.match(/^\/web\/uaid\/(50[1-5])$/)?.[1];
       if (screenedUaid) {
         const owners = ["101", "202", "303", "202"].map((player_id, index) => ({
           player_id, ts_sec: 1763769600 + index * 7200,
         }));
         owners.push({ ...owners[2] }, { player_id: "404", ts_sec: owners[2].ts_sec, _prev: true });
-        return Response.json({ ...copy, uaid: screenedUaid, ciid: null,
+        if (screenedUaid === "501") {
+          owners.push(...Array.from({ length: 20 }, (_, index) => ({
+            player_id: "101", ts_sec: owners[0].ts_sec - (index + 1) * 7200,
+          })));
+        }
+        return Response.json({ ...copy, uaid: screenedUaid, ciid: screenedUaid === "501" ? reportedInstanceId : null,
           current_owner: screenedUaid === "504" ? owners[2] : owners[3],
           owners: ["501", "505"].includes(screenedUaid) ? owners : screenedUaid === "504"
             ? [owners[0], owners[1], { ...owners[1], player_id: "404" }, owners[2]] : [] });
@@ -790,8 +801,22 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(copyByInstance.hasMore, false);
   assert.equal(copyByInstance.records.length, 3);
   assert.equal(urls.filter((url) => url === copyByUaid.source).length, 1);
+  assert.deepEqual(copyByUaid.copyRisk, {
+    ownership: { status: "ok", source: 0, timestamps: 2, ambiguousOrHiddenTimestamps: 1, hasMore: false },
+    reports: { status: "unsupported_uaid" }, flags: [],
+  });
+  assert.deepEqual(nextCopyPage.copyRisk, copyByUaid.copyRisk);
+  assert.deepEqual(copyByInstance.copyRisk, copyByUaid.copyRisk);
+  const withoutUaid = await call("get_copy_history", { collectibleInstanceId: instanceWithoutUaid });
+  assert.equal(withoutUaid.copyRisk.reports.status, "no_uaid");
+  assert.equal(withoutUaid.sources.length, 1);
+  assert.ok(!urls.includes("https://rotility.com/api/ext/stolen"));
   assert.equal((await call("get_copy_history", { uaid: "777" })).status, "not_found");
-  assert.equal((await call("get_copy_history", { uaid: "888" })).httpStatus, 429);
+  const unavailableHistory = await call("get_copy_history", { uaid: "888" });
+  assert.equal(unavailableHistory.httpStatus, 429);
+  assert.equal(unavailableHistory.copyRisk.ownership.status, "unavailable");
+  assert.equal(unavailableHistory.copyRisk.reports.status, "no_match");
+  assert.equal(unavailableHistory.sources[unavailableHistory.copyRisk.ownership.source].httpStatus, 429);
   assert.equal((await call("get_copy_history", { uaid: "999" })).status, "unavailable");
   const callsBeforeInvalid = urls.length;
   for (const args of [{}, { uaid, collectibleInstanceId }, { collectibleInstanceId: uaid }, { uaid: 42 },
@@ -1055,6 +1080,30 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(observationsOnly.reports.status, "no_match");
   assert.deepEqual(observationsOnly.ownership.latestVisibleOwnerChange, active.ownership.latestVisibleOwnerChange);
   assert.deepEqual(observationsOnly.flags, []);
+
+  const standaloneRisks = await Promise.all([
+    { uaid: "501", page: 26, limit: 1 },
+    { collectibleInstanceId: reportedInstanceId },
+    { uaid: "502" }, { uaid: "503" }, { uaid: "504" },
+  ].map((args) => call("get_copy_history", args)));
+  assert.equal(standaloneRisks[0].records[0].ownerId, "101");
+  assert.equal(standaloneRisks[0].hasMore, false);
+  assert.equal(standaloneRisks[0].copyRisk.ownership.hasMore, true);
+  assert.equal(standaloneRisks[1].copy.uaid, "501");
+  const riskWithSources = ({ ownership, reports, flags }, sources) => ({
+    ownership: { ...ownership, source: sources[ownership.source] },
+    reports: { ...reports, source: sources[reports.source] },
+    flags: flags.map((flag) => ({ ...flag, source: sources[flag.source] })),
+  });
+  for (const [index, risk] of [active, active, disputed, screened.give.items[1].copyRisk, unlisted].entries()) {
+    const standalone = standaloneRisks[index];
+    const expected = riskWithSources(risk, screened.sources);
+    if (index === 1) {
+      assert.equal(standalone.sources[0].url, `https://routility.io/web/ciiid/${reportedInstanceId}`);
+      expected.ownership.source = standalone.sources[0];
+    }
+    assert.deepEqual(riskWithSources(standalone.copyRisk, standalone.sources), expected);
+  }
   assert.equal(urls.filter((url) => url === "https://rotility.com/api/ext/stolen").length, 1);
 
   const mismatch = await call("get_trade_context", {

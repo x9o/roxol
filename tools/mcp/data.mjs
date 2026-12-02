@@ -5,6 +5,7 @@ import vendor from "../../extension/vendor/nevos/rolimons_item_details.js";
 import { comparableProofGroups, proofOrigin } from "./proofs.mjs";
 import { resellerDepth } from "./reseller-depth.mjs";
 import { iso } from "./market-metrics.mjs";
+import { buildCopyRisk, canCheckReports, ownershipSampleLimit, readCopyReports } from "./copy-risk.mjs";
 
 const { request, cached, remember, itemTTL, utilityFeed, readUtility } = market;
 const { keyOf, idOf, copyIdOf, rolimonsSalesUrl } = targets;
@@ -204,6 +205,23 @@ export function pageOf(rows, page, limit) {
   return { page, limit, total: rows.length, hasMore: offset + limit < rows.length, records: rows.slice(offset, offset + limit) };
 }
 
+export function sourceIndex() {
+  const sources = [];
+  const indexed = new Map();
+  return {
+    sources,
+    ref({ source: url, status, checkedAt, httpStatus, reason, message, partial }) {
+      const metadata = { url, status, checkedAt: checkedAt ?? undefined, httpStatus, reason, message, partial };
+      const key = JSON.stringify(metadata);
+      if (!indexed.has(key)) {
+        indexed.set(key, sources.length);
+        sources.push(metadata);
+      }
+      return indexed.get(key);
+    },
+  };
+}
+
 export async function history(item, { series, page, limit }) {
   if (series === "rolimons_sales") {
     const source = rolimonsSalesUrl(item);
@@ -290,12 +308,28 @@ async function readCopyHistory(source, lookup) {
   };
 }
 
-export async function copyHistory({ uaid, collectibleInstanceId, page, limit }) {
+async function trackedCopy({ uaid, collectibleInstanceId }) {
   const lookup = uaid ? { uaid } : { collectibleInstanceId };
   const source = `https://routility.io/web/${uaid ? `uaid/${uaid}` : `ciiid/${collectibleInstanceId}`}`;
-  const { records, ...metadata } = await (cached(copyHistoryCache, source) || remember(copyHistoryCache, source,
+  const result = await (cached(copyHistoryCache, source) || remember(copyHistoryCache, source,
     readCopyHistory(source, lookup).catch(() => unavailable(source)), 120, 2 * 60_000));
-  return records ? { ...metadata, ...pageOf(records, page, limit) } : { ...metadata, copy: lookup };
+  return result.records ? result : { ...result, copy: lookup };
+}
+
+export async function copyHistory({ page, limit, ...lookup }) {
+  const { records, ...metadata } = await trackedCopy(lookup);
+  return records ? { ...metadata, ...pageOf(records, page, limit) } : metadata;
+}
+
+export async function getCopyHistory({ page, limit, ...lookup }) {
+  const pendingRegistry = canCheckReports(lookup.uaid) ? readCopyReports() : null;
+  const { records, ...metadata } = await trackedCopy(lookup);
+  const { copy } = metadata;
+  const registry = await (pendingRegistry ?? (canCheckReports(copy.uaid) ? readCopyReports() : null));
+  const sample = records ? { ...metadata, ...pageOf(records, 1, ownershipSampleLimit) } : metadata;
+  const { sources, ref } = sourceIndex();
+  const copyRisk = buildCopyRisk(sample, copy, copy.assetId ? `asset:${copy.assetId}` : undefined, registry, ref);
+  return { ...metadata, ...(records ? pageOf(records, page, limit) : {}), copyRisk, sources };
 }
 
 function uniqueProofPosts(records) {

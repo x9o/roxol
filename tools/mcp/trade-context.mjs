@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { copyHistory, findItems, history, itemStatsBatch, tradeProofs } from "./data.mjs";
+import { copyHistory, findItems, history, itemStatsBatch, sourceIndex, tradeProofs } from "./data.mjs";
 import { proofOrigin } from "./proofs.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
-import { canCheckReports, matchCopyReport, ownershipSampleLimit, readCopyReports, summarizeOwnership } from "./copy-risk.mjs";
+import { buildCopyRisk, canCheckReports, ownershipSampleLimit, readCopyReports } from "./copy-risk.mjs";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 
@@ -38,23 +38,6 @@ export const tradeContextInput = z.strictObject({
     .describe("Maximum ownership observations shown per known copy. Zero omits the history rows. Copy risk screening runs independently."),
 }).refine(({ give, receive, tradeId }) => tradeId || give?.items.length || receive?.items.length || give?.robux || receive?.robux,
   "Provide a trade ID or at least one item or Robux amount.");
-
-function sourceIndex() {
-  const sources = [];
-  const indexed = new Map();
-  return {
-    sources,
-    ref({ source: url, status, checkedAt, httpStatus, reason, message, partial }) {
-      const metadata = { url, status, checkedAt: checkedAt ?? undefined, httpStatus, reason, message, partial };
-      const key = JSON.stringify(metadata);
-      if (!indexed.has(key)) {
-        indexed.set(key, sources.length);
-        sources.push(metadata);
-      }
-      return indexed.get(key);
-    },
-  };
-}
 
 function copyIds({ uaid, collectibleInstanceId }) {
   return { ...(uaid ? { uaid } : {}), ...(collectibleInstanceId ? { collectibleInstanceId } : {}) };
@@ -287,12 +270,8 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
         reports: { status: "copy_identity_unverified" }, flags: [] };
       continue;
     }
-    const ownershipSummary = summarizeOwnership(lookup, ref);
     const item = lookup.status === "ok" ? `asset:${lookup.copy.assetId}` : entry.item;
-    const report = matchCopyReport(entry.copy, item, reports, ref);
-    const flags = report.url ? [{ type: report.status === "disputed" ? "disputed_stolen_report" : "active_stolen_report",
-      url: report.url, source: report.source }] : [];
-    entry.copyRisk = { ownership: ownershipSummary, reports: report, flags };
+    entry.copyRisk = buildCopyRisk(lookup, entry.copy, item, reports, ref);
   }
 
   const entries = resolved.map(({ entry }) => entry);
