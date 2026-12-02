@@ -222,6 +222,31 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/items/v1/faceassetbundlemap") {
       return Response.json({ face_asset_bundle_map: { "44444": 12345 } });
     }
+    if (url.hostname === "routility.io" && url.pathname.startsWith("/api/public/item-uaids/")) {
+      assert.equal(init.credentials, "omit");
+      assert.equal(url.searchParams.get("filter"), "all");
+      assert.equal(url.searchParams.get("sort"), "since");
+      assert.equal(url.searchParams.get("dir"), "desc");
+      const id = url.pathname.split("/").at(-1);
+      const page = Number(url.searchParams.get("page"));
+      const limit = Number(url.searchParams.get("limit"));
+      const base = { asset_id: id, page, limit, total: 7, known: 4, unknown: 3, indexed_at: now };
+      if (id === "999") return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+      if (id === "998") return Response.json({ ...base, asset_id: fedoraId, uaids: [], hasMore: false });
+      if (id === "44444") return Response.json({ ...base, total: 1, known: 1, unknown: 0, hasMore: false,
+        uaids: [{ owner_id: "42", owner_name: "FixtureTrader", uaid: null, ciid: collectibleInstanceId }] });
+      if (id !== fedoraId) return Response.json({ ...base, total: 0, known: 0, unknown: 0, uaids: [] });
+      const pages = [
+        [
+          { owner_id: "42", owner_name: "FixtureTrader", uaid, ciid: collectibleInstanceId, serial: 0, ts: now },
+          { owner_id: 42, uaid: 503 },
+          { owner_id: null, owner_name: "Ignored", uaid: 504 },
+        ],
+        [{ owner_id: null, uaid: 505 }, { owner_id: null, uaid: 506 }, { owner_id: [], uaid: 507 }],
+        [{ owner_id: 43, uaid: 508 }],
+      ];
+      return Response.json({ ...base, uaids: pages[page] ?? [], hasMore: page < 2 });
+    }
     if (url.hostname === "api.rolimons.com" && url.pathname === "/players/v1/playersearch") {
       assert.equal(init.credentials, "omit");
       const username = url.searchParams.get("searchstring");
@@ -372,7 +397,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 14);
+  assert.ok(tools.some(({ name }) => name === "get_item_owners"));
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   const itemDiscussionTool = "get_item_community_discussion";
   assert.ok(tools.some(({ name }) => name === itemDiscussionTool));
@@ -402,6 +428,58 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     else assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return result.structuredContent;
   };
+
+  const itemOwners = (assetId, options) => call("get_item_owners", { assetId, ...options });
+  const visibleOwners = await itemOwners(fedoraId, { limit: 3 });
+  assert.equal(visibleOwners.status, "ok");
+  assert.equal(visibleOwners.provider, "routility");
+  assert.equal(visibleOwners.trackedCopies, 7);
+  assert.equal(visibleOwners.copiesWithVisibleOwner, 4);
+  assert.equal(visibleOwners.copiesWithoutVisibleOwner, 3);
+  assert.equal(visibleOwners.hiddenCopiesOnPage, 1);
+  assert.equal(visibleOwners.indexedAt, new Date(now * 1000).toISOString());
+  assert.equal(visibleOwners.nextPage, 2);
+  assert.deepEqual(visibleOwners.owners, [{
+    userId: "42", username: "FixtureTrader", profileUrl: "https://www.roblox.com/users/42/profile",
+    copies: [
+      { uaid, collectibleInstanceId, serialNumber: 0, trackedSince: visibleOwners.indexedAt },
+      { uaid: "503", collectibleInstanceId: null, serialNumber: null, trackedSince: null },
+    ],
+  }]);
+  assert.deepEqual(await itemOwners(fedoraId, { limit: 3 }), visibleOwners);
+  assert.equal(urls.filter((url) => url === visibleOwners.source).length, 1);
+  const hiddenOwners = await itemOwners(fedoraId, { page: visibleOwners.nextPage, limit: 3 });
+  assert.equal(hiddenOwners.status, "partial");
+  assert.equal(hiddenOwners.hiddenCopiesOnPage, 2);
+  assert.equal(hiddenOwners.skippedRows, 1);
+  assert.deepEqual(hiddenOwners.owners, []);
+  const lastOwners = await itemOwners(fedoraId, { page: hiddenOwners.nextPage, limit: 3 });
+  assert.equal(lastOwners.owners[0].userId, "43");
+  assert.equal(lastOwners.hasMore, false);
+  assert.equal(lastOwners.nextPage, undefined);
+  assert.equal((await itemOwners(fedoraId, { page: 10_002, limit: 3 })).page, 10_002);
+  const bundleOwners = await call("get_item_owners", { bundleId: "12345" });
+  assert.equal(bundleOwners.bundleId, "12345");
+  assert.equal(bundleOwners.assetId, "44444");
+  assert.deepEqual(bundleOwners.bundleMapping.assetIds, ["44444"]);
+  assert.deepEqual(bundleOwners.owners[0].copies, [{
+    uaid: null, collectibleInstanceId, serialNumber: null, trackedSince: null,
+  }]);
+  const unmappedBundle = await call("get_item_owners", { bundleId: "997" });
+  assert.equal(unmappedBundle.status, "unavailable");
+  assert.equal(unmappedBundle.bundleMapping.status, "not_found");
+  assert.equal(unmappedBundle.hasMore, null);
+  assert.equal((await itemOwners("997")).status, "no_indexed_copies");
+  assert.equal((await itemOwners("998")).reason, "invalid_response");
+  const limitedOwners = await itemOwners("999");
+  assert.equal(limitedOwners.status, "unavailable");
+  assert.equal(limitedOwners.reason, "rate_limited");
+  assert.equal(limitedOwners.retryAfter, "60");
+  assert.equal(limitedOwners.hasMore, null);
+  for (const args of [{ assetId: "0" }, { assetId: fedoraId, page: 0 }, { assetId: fedoraId, limit: 51 },
+    { assetId: fedoraId, bundleId: "12345" }, {}]) {
+    assert.equal((await client.callTool({ name: "get_item_owners", arguments: args })).isError, true);
+  }
 
   const inventory = (userId, options) => call("get_player_inventory", { userId, ...options });
   const firstInventoryPage = await inventory("1", { limit: 1 });

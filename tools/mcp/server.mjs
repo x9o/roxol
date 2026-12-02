@@ -14,6 +14,7 @@ import { searchLimiteds, searchLimitedsInput } from "./search-limiteds.mjs";
 import { searchTradeAds, searchTradeAdsInput } from "./trade-ads.mjs";
 import { getMarketHistory } from "./market-history.mjs";
 import { getPlayerInventory } from "./player-inventory.mjs";
+import { getBundleOwners, getItemOwners } from "./item-owners.mjs";
 import { createCommunityDiscussionClient, discussionInput, getItemCommunityDiscussion, itemDiscussionInput } from "./community-discussions.mjs";
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/).describe("Roblox ID as a decimal string");
@@ -83,6 +84,10 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
   register("get_player_inventory", "Look up a public Limited inventory on Rolimon's. Provide either a Roblox user ID or an exact Roblox username, such as the @username shown in a trade screenshot. Username matching ignores case and uses only exact matches. Returns asset IDs, observed quantities and individual UAIDs, with Rolimon's reported hold status for each copy. No reported hold does not establish that the copy or account can trade. Optionally filter by assetId. Pages are ordered by asset ID and totals apply to the filter. Private, terminated, unresolved, and unavailable inventories have null totals.",
     z.strictObject({ userId: id.optional(), username: username.optional(), assetId: id.optional(), page, limit })
       .refine(({ userId, username }) => Boolean(userId) !== Boolean(username), "Provide either userId or username."), getPlayerInventory);
+  register("get_item_owners", "List publicly visible Roblox Limited owners from RoUtility's tracker. Use find_items to resolve a name or acronym to an asset or bundle ID. For Limited face bundles, Rolimon's supplies the mapping to the legacy asset ID used by the tracker. Each page scans up to limit tracked copies, newest tracked ownership first, and groups visible copies by Roblox owner within that page. An owner can appear on multiple pages. Keep the same item ID and limit when using nextPage, including after a page with only hidden owners. Coverage counts describe tracked copies. No indexed copies means the tracker has no records for the asset. Ownership may have changed since it was tracked.",
+    z.strictObject({ assetId: id.optional(), bundleId: id.optional(), page: z.number().int().min(1).default(1), limit })
+      .refine(({ assetId, bundleId }) => Boolean(assetId) !== Boolean(bundleId), "Provide either assetId or bundleId."),
+    (args) => args.bundleId ? getBundleOwners(args, proofOptions.readAliases) : getItemOwners(args));
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +

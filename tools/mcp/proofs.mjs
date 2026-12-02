@@ -21,7 +21,7 @@ export function proofAttachmentFileKey(value) {
 const nevosNetworkRejection = "Proofs are not available from proxy or datacenter networks.";
 const id = z.string().regex(/^[1-9]\d{0,19}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/i);
-const faceMapUrl = "https://api.rolimons.com/items/v1/faceassetbundlemap";
+export const faceMapUrl = "https://api.rolimons.com/items/v1/faceassetbundlemap";
 const item = z.object({
   kind: z.enum(["asset", "bundle"]),
   id,

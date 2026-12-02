@@ -63,7 +63,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
   - [x] In the tool description, weigh recent firsthand reports from both channels, count each trader once, and distinguish confidence in sentiment from confidence in a price move.
 - [x] Retrieve public Limited inventories from Rolimon's with item quantities, UAIDs, and per-copy reported trade holds. Account trade eligibility remains unknown unless the account is terminated.
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
-- [ ] Retrieve publicly available owners of specified items.
+- [x] Retrieve publicly available owners of specified Limited assets and mapped face bundles with paginated RoUtility copy records and visibility counts.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
 - [ ] Expose a shared item profile that combines market data and calculated statistics for both skills.
 
