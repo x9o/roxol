@@ -4,6 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import market from "../../extension/background/public-market.js";
+import { createMarketProxyFetch, loadMarketProxies } from "./market-proxies.mjs";
 import { findItems, getCopyHistory, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
 import { createFaceAliases, loadProofs, proofAttachment, proofOrigin, withProofDirection } from "./proofs.mjs";
@@ -207,6 +209,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.ROXOL_MCP_BIND ?? "127.0.0.1";
   const publicHost = process.env.ROXOL_MCP_PUBLIC_HOST;
+  const marketProxies = await loadMarketProxies(new URL("proxies.txt", import.meta.url));
+  if (marketProxies.length) {
+    market.setRequestFetch(createMarketProxyFetch(marketProxies));
+    console.log(`Loaded ${marketProxies.length} local market proxy routes for Rolimon's and RoUtility`);
+  }
   const readLiveProofs = createDiscordProofClient();
   const readAliases = createFaceAliases();
   const [proofs, screenshots] = await Promise.all([

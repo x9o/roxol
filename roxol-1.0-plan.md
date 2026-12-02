@@ -161,6 +161,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Test profile calculations and coverage with MCP fixtures. Rerun the historical, provider-disagreement, and exact-UAID scenarios with the packaged inbound skill.
 - [x] Verify both skills use the shared item profile and apply the same assessment guide.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
+- [x] Use an optional local MCP proxy pool for Rolimon's and RoUtility. Keep the credentialed list in the ignored `tools/mcp/proxies.txt`. Reuse the working route and honor provider cooldowns when failing over.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
 ## Development order

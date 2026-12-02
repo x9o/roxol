@@ -23,6 +23,7 @@ const RoxolPublicMarket = (() => {
   // Share public metadata across tabs and cap simultaneous requests.
   const requests = [];
   let activeRequests = 0;
+  let requestFetch = (...args) => fetch(...args);
 
   function dispatchRequests() {
     while (activeRequests < 4 && requests.length) {
@@ -44,7 +45,7 @@ const RoxolPublicMarket = (() => {
         task: async () => {
           const timeout = AbortSignal.timeout(8000);
           const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-          const response = await fetch(url, {
+          const response = await requestFetch(url, {
             credentials: "omit",
             redirect: "error",
             ...init,
@@ -338,6 +339,7 @@ const RoxolPublicMarket = (() => {
     request, cached, remember, itemTTL, failureTTL, catalogUrl, utilityFeed, readUtility, readItemFeed, withItemMetadata,
     readTrackedSales, readItemPage, readDailySales, readBestListing, readDetails, readResale,
     tradeHistoryUrl, fetchTradeHistory, readTradeHistory,
+    ...(commonJS ? { setRequestFetch: (fetcher) => { requestFetch = fetcher; } } : {}),
   };
 })();
 
