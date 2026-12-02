@@ -95,6 +95,12 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   let visionRequests = 0;
   let imageStatus = "completed";
   const now = Math.floor(Date.now() / 1000);
+  const utcDay = (daysAgo) => (Math.floor(now / 86400) - daysAgo) * 86400;
+  const trackedSales = (rows) => new Response(`var item_sales = ${JSON.stringify({
+    timestamp_list: rows.map(([daysAgo, , , offset = 1]) => utcDay(daysAgo) + offset),
+    sale_price_list: rows.map(([, price]) => price),
+    sale_rap_list: rows.map(([, , rap]) => rap),
+  })};`);
   t.mock.method(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "127.0.0.1") return originalFetch(input, init);
@@ -346,6 +352,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/item/777" || url.pathname === "/bundle/12345") return new Response(null, { status: 404 });
     if (url.pathname.startsWith("/item/")) return new Response(null, { status: 403 });
     if (url.pathname.startsWith("/item-value-changes/")) {
+      if (url.pathname.endsWith(`/${biaId}`)) {
+        return new Response(`var value_changes = [[1763769600,"${biaId}",1,1,10000,12000]];`);
+      }
       if (url.pathname.endsWith(`/${fedoraId}`)) {
         return new Response(`var value_changes = [[1763769600,"${fedoraId}",1,1,18000,20000],[${changedRecently},"${fedoraId}",1,1,20000,12000]];`);
       }
@@ -355,10 +364,31 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       return new Response(`var value_changes = [[1763769600,"${assetId}",1,1,13000,12000]];`);
     }
     if (url.pathname.startsWith("/itemsales/")) {
+      if (url.pathname.endsWith(`/${biaId}`)) return trackedSales([
+        [95, 8000, 8000], [20, 8500, 9000], [10, 9000, 9500], [8, 9200, 9500], [6, 9900, 9700],
+        [4, 10000, 9800], [1, 10200, 9900],
+      ]);
+      if (url.pathname.endsWith(`/${fedoraId}`)) return trackedSales([
+        [95, 18000, 18000], [75, 20000, 17000], [25, 14000, 14500], [10, 15000, 14500],
+        [8, 14000, 13000], [6, 12500, 12000], [4, 10000, 11000], [1, 8000, 10100],
+        [1, 10000, 10000, 2], [0, 1000, 10000], [-1, 30000, 10000],
+      ]);
+      if (url.pathname.endsWith(`/${iceValkId}`)) return trackedSales([
+        [4, 110000, 100000], [1, 90000, 100000],
+      ]);
       return new Response('var item_sales = {"timestamp_list":[1763769600],"sale_price_list":[12345],"sale_rap_list":[12000]};');
     }
     if (url.pathname.endsWith("/resale-data")) {
       if (url.pathname.includes("/777/")) return new Response(null, { status: 404 });
+      const volumes = url.pathname.includes(biaCollectibleId) || url.pathname.includes(`/${biaId}/`)
+        ? [[61, 0], [20, 2], [10, 2], [6, 5], [4, 6], [1, 3]]
+        : url.pathname.includes(`/${fedoraId}/`) ? [[61, 0], [20, 8], [10, 7], [8, 7], [6, 1], [1, 1], [0, 99]]
+        : url.pathname.includes(`/${iceValkId}/`) ? [[61, 0], [1, 2]] : null;
+      if (volumes) return Response.json({
+        recentAveragePrice: 10000,
+        priceDataPoints: [],
+        volumeDataPoints: volumes.map(([daysAgo, value]) => ({ date: new Date(utcDay(daysAgo) * 1000).toISOString(), value })),
+      });
       const date = "2026-11-21T00:00:00Z";
       const yesterday = "2026-11-20T00:00:00Z";
       const older = "2026-11-19T00:00:00Z";
@@ -792,6 +822,55 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     assert.equal(salesFrequency.copiesPerDay, null);
     assert.equal(greenSales.percent, null);
   }
+  const [fedoraWeek, fedoraMonth] = fedoraProfile.windows;
+  const [biaWeek] = biaProfile.windows;
+  const [iceWeek] = iceValkProfile.windows;
+  assert.equal(fedoraProfile.momentum.value.status, "ok");
+  assert.equal(fedoraProfile.momentum.value.priorPercentPerDay, 0);
+  assert.equal(biaProfile.momentum.value.changePercentagePointsPerDay, 0);
+  assert.ok(Math.abs(fedoraProfile.momentum.value.recentPercentPerDay - (Math.pow(0.6, 1 / 7) - 1) * 100) < 1e-10);
+  assert.ok(fedoraProfile.momentum.rap.changePercentagePointsPerDay < 0);
+  assert.ok(biaProfile.momentum.rap.recentPercentPerDay > 0);
+  assert.equal(iceValkProfile.momentum.rap.status, "unavailable");
+  assert.equal(unknownProfile.momentum.value.recentPercentPerDay, null);
+  assert.equal(fedoraWeek.salesFrequency.copiesSold, 2);
+  assert.equal(fedoraWeek.sellingPerformance.previousSalesFrequency.copiesSold, 14);
+  assert.ok(Math.abs(fedoraWeek.sellingPerformance.copiesPerDayChangePercent - (-600 / 7)) < 1e-10);
+  assert.ok(fedoraWeek.sellingPerformance.greenSalesChangePercentagePoints < 0);
+  assert.equal(fedoraMonth.sellingPerformance.previousSalesFrequency.copiesSold, 0);
+  assert.equal(fedoraMonth.sellingPerformance.copiesPerDayChangePercent, null);
+  assert.ok(fedoraMonth.sellingPerformance.copiesPerDayChange > 0);
+  assert.equal(biaWeek.sellingPerformance.greenSalesChangePercentagePoints, 100);
+  assert.ok(Math.abs(biaWeek.sellingPerformance.copiesPerDayChangePercent - 600) < 1e-10);
+  assert.equal(iceWeek.sellingPerformance.greenSalesChangePercentagePoints, null);
+  assert.equal(iceWeek.sellingPerformance.previousSalesFrequency.copiesSold, 0);
+  assert.equal(iceWeek.sellingPerformance.copiesPerDayChangePercent, null);
+  assert.equal(unknownProfile.windows[0].sellingPerformance.copiesPerDayChange, null);
+  assert.equal(fedoraWeek.salePriceRisk.returnCount, 2);
+  assert.ok(Math.abs(fedoraWeek.salePriceRisk.volatilityPercent - Math.sqrt(50)) < 1e-10);
+  assert.equal(fedoraWeek.salePriceRisk.maxDrawdown.percent, 28);
+  assert.deepEqual(fedoraProfile.historicalSalePriceRisk.maxDrawdown, {
+    percent: 55,
+    peak: { at: new Date(utcDay(75) * 1000).toISOString(), price: 20000 },
+    trough: { at: new Date(utcDay(1) * 1000).toISOString(), price: 9000 },
+  });
+  assert.equal(biaWeek.salePriceRisk.maxDrawdown.percent, 0);
+  assert.equal(iceWeek.salePriceRisk.status, "partial");
+  assert.equal(iceWeek.salePriceRisk.volatilityPercent, null);
+  assert.ok(iceWeek.salePriceRisk.maxDrawdown.percent > 0);
+  assert.equal(unknownProfile.historicalSalePriceRisk.maxDrawdown, null);
+  const analyticsOffer = await call("get_trade_context", {
+    give: { items: [biaId] }, receive: { items: [fedoraId], robux: 1000 }, proofLimit: 0, discussionLimit: 0,
+  });
+  assert.equal(analyticsOffer.nominalWL.value, 700);
+  for (const [id, standalone] of [[biaId, biaProfile], [fedoraId, fedoraProfile]]) {
+    const { momentum, windows, historicalSalePriceRisk } = analyticsOffer.items[`asset:${id}`].profile;
+    assert.deepEqual(momentum, standalone.momentum);
+    assert.deepEqual(historicalSalePriceRisk, standalone.historicalSalePriceRisk);
+    assert.deepEqual(windows.map(({ salePriceRisk }) => salePriceRisk), standalone.windows.map(({ salePriceRisk }) => salePriceRisk));
+    assert.deepEqual(windows.map(({ sellingPerformance }) => sellingPerformance.copiesPerDayChange),
+      standalone.windows.map(({ sellingPerformance }) => sellingPerformance.copiesPerDayChange));
+  }
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.robloxResellerDepth, partialDepth);
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.valuationComparison, biaProfile.valuationComparison);
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.supply, biaProfile.supply);
@@ -873,6 +952,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     assert.equal(data.hasMore, total > 1);
     assert.equal(data.total, total);
     assert.deepEqual(data.summary.windows.map(({ days }) => days), [7, 30]);
+    assert.deepEqual(data.summary.momentum, profile.momentum);
+    assert.deepEqual(data.summary.historicalSalePriceRisk, profile.historicalSalePriceRisk);
     assert.ok(data.summary.asOf);
   }
   const resale = await call("get_market_history", { id: assetId, series: "roblox_resale" });

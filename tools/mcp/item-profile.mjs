@@ -48,13 +48,13 @@ function roUtilitySupply(snapshot) {
 
 export async function getItemProfile(item, statsRequest = getItemStats(item)) {
   const resaleRequest = market.readResale(item);
-  const [stats, resale, summary] = await Promise.all([
+  const [stats, resale, marketSummary] = await Promise.all([
     statsRequest, resaleRequest, readMarketSummary(item, resaleRequest),
   ]);
   const { rolimons, routility, roblox, robloxResellerDepth } = stats;
   const valuations = { rolimons: valuation(rolimons, null), routility: valuation(routility, 0) };
   return {
-    item, asOf: summary.asOf,
+    item, ...marketSummary,
     name: (rolimons.data?.name ?? roblox.data?.name ?? routility.data?.name)?.trim() ?? null,
     valuations,
     valuationComparison: compareValuations(valuations),
@@ -65,6 +65,5 @@ export async function getItemProfile(item, statsRequest = getItemStats(item)) {
       circulatingCopies: { status: "unsupported", count: null },
     },
     robloxResellerDepth,
-    windows: summary.windows,
   };
 }

@@ -8,12 +8,13 @@ export function coveredValueLog(log, cutoff, now) {
   return log?.oldest <= cutoff && log?.newest <= now ? log : null;
 }
 
-export function saleVolume(data, now, days) {
-  const end = Math.floor(now / day) * day;
+export function saleVolume(data, now, days, offsetDays = 0) {
+  const today = Math.floor(now / day) * day;
+  const end = today - offsetDays * day;
   const start = end - days * day;
   // The legacy endpoint can return a frozen pre-migration history for collectible assets.
   const latestPoint = Math.max(data.volumeDays?.[0]?.[0] ?? 0, data.daily?.[0]?.time_ms ?? 0);
-  const stale = data.status === "ok" && data.source?.startsWith("https://economy.roblox.com/") && latestPoint < end - 30 * day;
+  const stale = data.status === "ok" && data.source?.startsWith("https://economy.roblox.com/") && latestPoint < today - 30 * day;
   const incomplete = data.daily?.some(({ time_ms: time, volume }) => time >= start && time < end && volume === null);
   const volumes = stale || incomplete ? null : data.volumeDays?.filter(([time]) => time >= start && time < end);
   const latestSaleDay = volumes?.find(([, count]) => count > 0)?.[0];

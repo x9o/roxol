@@ -81,7 +81,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [ ] Include total, circulating, and available supply where supported.
   - [x] Include Rolimon's total, available, and premium copy counts and RoUtility's reported copy counts with source and coverage.
   - [ ] Add circulating copies when a source can identify actively traded copies with known coverage. Report circulation as unsupported in the meantime.
-- [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
+- [x] Calculate Value and RAP momentum, compare selling performance with the preceding periods, and report tracked sale-price volatility and historical drawdowns with coverage.
 - [x] Match active or disputed stolen-item reports by exact UAID in `get_trade_context`. Show ownership observations as context for corroborating reports.
 - [x] Keep the existing exact-UAID risk signals on individual copies in trade context and copy history.
 
@@ -96,7 +96,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 
 ## 4. Update the inbound skill
 
-The inbound skill uses the first [shared item profile](#3-build-the-shared-item-assessment-system). This section remains open for integration and verification as the remaining analytics become available.
+The inbound skill uses the [shared item profile](#3-build-the-shared-item-assessment-system) for current market assessments and dated evidence for historical verdicts.
 
 ### Implemented
 
@@ -110,11 +110,11 @@ The inbound skill uses the first [shared item profile](#3-build-the-shared-item-
 - [x] Use the shared profile for provider valuations, RAP, liquidity, and price changes. Use trade context for basket-level overpay and proofs, and check risk on each identified copy. Update the installable ZIP.
 - [x] Verify the first profile integration on the historical, provider-disagreement, and copy-risk cases.
 
-### Remaining integration
+### Market analytics integration
 
-- [ ] Integrate the remaining shared analytics as they become available and verify their effects on the inbound workflow.
+- [x] Integrate the remaining shared analytics and verify their effects on the inbound workflow.
   - [x] Integrate provider supply counts into the inbound assessment and verify the packaged guidance for missing counts, unknown circulation, and historical trades.
-  - [ ] Integrate and verify momentum, selling performance changes, volatility, and historical drops when the shared profile provides them.
+  - [x] Integrate momentum, selling performance changes, volatility, and historical drops. Rebuild and validate the installable ZIP. Replay an inbound nominal overpay with deteriorating sales, its reverse for a quick exit, and a completed trade with a historical cutoff.
 
 ## 5. Create the outbound skill
 
