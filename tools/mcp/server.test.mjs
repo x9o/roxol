@@ -290,6 +290,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     if (url.pathname === "/api/public/items") return Response.json({ items: [
       { id: assetId, name: "Silver King of the Night", rap: 10000, value: 0, copies: 220 },
       { id: biaId, name: biaName, rap: 9500, value: 8000 },
+      { id: fedoraId, name: fedoraName, rap: 9000, value: 12000 },
+      { id: iceValkId, name: "Ice Valkyrie", rap: 105000, value: 150000 },
     ] });
     if (url.pathname === "/v1/catalog/items/details") return Response.json({ data: [{
       itemType: "Asset", id: assetId, name: "Silver King of the Night", recentAveragePrice: 10001, isLimited: true,
@@ -706,10 +708,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(unknownStats.robloxResellerDepth.checkedAt, null);
   assert.equal(unknownStats.robloxResellerDepth.totalActiveListings, null);
 
-  const [profile, bundleProfile, unknownProfile] = await Promise.all([
+  const [profile, bundleProfile, unknownProfile, biaProfile, fedoraProfile, iceValkProfile] = await Promise.all([
     call("get_item_profile", { id: assetId }),
     call("get_item_profile", { id: "12345", kind: "bundle" }),
     call("get_item_profile", { id: "777" }),
+    call("get_item_profile", { id: biaId }),
+    call("get_item_profile", { id: fedoraId }),
+    call("get_item_profile", { id: iceValkId }),
   ]);
   assert.deepEqual(profile.valuations.rolimons, {
     source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt, status: "ok", value: 12000,
@@ -725,11 +730,19 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(unknownProfile.rap.amount, null);
   assert.equal(unknownProfile.valuations.rolimons.status, "not_found");
   assert.equal(unknownProfile.robloxResellerDepth.totalActiveListings, null);
+  const unavailableComparison = { status: "unavailable", difference: null, percent: null };
+  for (const itemProfile of [profile, bundleProfile, unknownProfile]) {
+    assert.deepEqual(itemProfile.valuationComparison, unavailableComparison);
+  }
+  assert.deepEqual(biaProfile.valuationComparison, { status: "ok", difference: -4000, percent: -100 / 3 });
+  assert.deepEqual(fedoraProfile.valuationComparison, { status: "ok", difference: 0, percent: 0 });
+  assert.deepEqual(iceValkProfile.valuationComparison, { status: "ok", difference: 30000, percent: 25 });
   for (const { salesFrequency, greenSales } of unknownProfile.windows) {
     assert.equal(salesFrequency.copiesPerDay, null);
     assert.equal(greenSales.percent, null);
   }
   assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.robloxResellerDepth, partialDepth);
+  assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.valuationComparison, biaProfile.valuationComparison);
   const opposing = await call("get_trade_context", {
     give: { items: [assetId] }, receive: { items: [biaId], robux: 1000 }, proofLimit: 0, discussionLimit: 0,
   });

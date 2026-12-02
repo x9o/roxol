@@ -75,7 +75,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve current Value, RAP, provider-specific valuations, demand ratings, recent market activity, and projection flags.
 - [x] Retrieve reseller depth and calculate 7- and 30-day resale volumes and historical Value and RAP changes in existing tools.
 - [x] Calculate historical OP distributions and sample counts in the standalone overpay analysis.
-- [ ] Add deterministic comparisons of provider valuation discrepancies to the shared analytics.
+- [x] Compare assigned provider Values in the shared item profile. Report RoUtility minus Rolimon's in Robux and as a percentage of Rolimon's Value when both are assigned.
 - [ ] Expand trade-context benchmarks with comparable trade frequency and historical OP distributions. Keep basket-level comparisons in trade context.
 - [x] Include 7- and 30-day sales frequency, green sales percentages, Rolimon's Value and RAP changes, and reseller depth in the shared profile.
 - [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.

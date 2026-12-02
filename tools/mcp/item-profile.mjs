@@ -1,7 +1,7 @@
 import market from "../../extension/background/public-market.js";
 import { getItemStats } from "./data.mjs";
 import { readMarketSummary } from "./market-history.mjs";
-import { iso } from "./market-metrics.mjs";
+import { iso, percent } from "./market-metrics.mjs";
 
 function provenance({ source, status, checkedAt, httpStatus }) {
   return { source: source ?? null, status,
@@ -16,6 +16,14 @@ function valuation(snapshot, unassignedValue) {
     : snapshot.status;
   return { ...provenance(snapshot), value: value > 0 ? value : null,
     status };
+}
+
+function compareValuations({ rolimons, routility }) {
+  if (rolimons.status !== "ok" || routility.status !== "ok") {
+    return { status: "unavailable", difference: null, percent: null };
+  }
+  const difference = routility.value - rolimons.value;
+  return { status: "ok", difference, percent: percent(difference, rolimons.value) };
 }
 
 function currentRap(stats, resale) {
@@ -37,10 +45,12 @@ export async function getItemProfile(item, statsRequest = getItemStats(item)) {
     statsRequest, resaleRequest, readMarketSummary(item, resaleRequest),
   ]);
   const { rolimons, routility, roblox, robloxResellerDepth } = stats;
+  const valuations = { rolimons: valuation(rolimons, null), routility: valuation(routility, 0) };
   return {
     item, asOf: summary.asOf,
     name: (rolimons.data?.name ?? roblox.data?.name ?? routility.data?.name)?.trim() ?? null,
-    valuations: { rolimons: valuation(rolimons, null), routility: valuation(routility, 0) },
+    valuations,
+    valuationComparison: compareValuations(valuations),
     rap: currentRap(stats, resale),
     robloxResellerDepth,
     windows: summary.windows,
