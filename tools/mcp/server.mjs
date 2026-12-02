@@ -16,6 +16,7 @@ import { getMarketHistory } from "./market-history.mjs";
 import { getItemProfile } from "./item-profile.mjs";
 import { getPlayerInventory } from "./player-inventory.mjs";
 import { buildOutboundCandidates, outboundCandidatesInput } from "./outbound-candidates.mjs";
+import { findOutboundPartners } from "./outbound-partners.mjs";
 import { getBundleOwners, getItemOwners } from "./item-owners.mjs";
 import { createCommunityDiscussionClient, discussionInput, getItemCommunityDiscussion, itemDiscussionInput } from "./community-discussions.mjs";
 
@@ -96,6 +97,14 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     (args) => args.bundleId ? getBundleOwners(args, proofOptions.readAliases) : getItemOwners(args));
   register("build_outbound_candidates", "Build item-only offers for manual review from two supplied inventory asset lists and item prices on one consistent basis. Each candidate asks for one partner copy and gives one to four of your copies. Optionally restrict the requested item to targetAssetId. Overpay is your given total minus your received total. Candidates start with the lowest overpay in the supplied range. Reported holds and inconsistent UAIDs are excluded. Unknown hold statuses are listed separately. Check unpricedAssetIds and searchTruncated for incomplete coverage. Pass the give and receive baskets to get_trade_context for current market and copy-risk review. Inventory observations do not establish account or copy trade eligibility.",
     outboundCandidatesInput, buildOutboundCandidates);
+  register("find_outbound_partners", "Find Roblox Limited counterparties for manual review. Supply your Roblox user ID and either an exact partner username, a partner user ID, or a target Limited asset ID. With a named partner, the target is optional. With a target alone, discover accounts from RoUtility owner pages and recent public Rolimon's and RoUtility ads offering the target, then check their Rolimon's inventories. Results prioritize observed target copies and explicit ad requests covered by your inventory. Inspect coverage for unchecked accounts, unscanned owner pages, and provider gaps. The inventory snapshots include individual UAIDs and reported holds. Pass myInventory.assets and a partner's inventory.assets to build_outbound_candidates with prices on a consistent basis. Ads and tracker records can be stale, and public inventories do not establish availability to trade.",
+    z.strictObject({ myUserId: id, partnerUserId: id.optional(), partnerUsername: username.optional(),
+      targetAssetId: id.optional(), ownerPages: z.number().int().min(1).max(5).default(2),
+      inventoryLimit: z.number().int().min(1).max(30).default(15) })
+      .refine(({ partnerUserId, partnerUsername, targetAssetId }) =>
+        !(partnerUserId && partnerUsername) && Boolean(partnerUserId || partnerUsername || targetAssetId),
+      "Provide one partner identifier, a targetAssetId, or both a partner identifier and a targetAssetId."),
+    findOutboundPartners, { includeText: false });
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +

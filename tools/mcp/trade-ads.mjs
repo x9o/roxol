@@ -201,8 +201,8 @@ async function loadSnapshot(args, key) {
   return snapshot;
 }
 
-export async function searchTradeAds(args) {
-  const { page, limit, snapshotId } = args;
+async function getTradeAdSnapshot(args) {
+  const { snapshotId } = args;
   const key = queryKey(args);
   const snapshot = snapshotId ? snapshots.get(snapshotId) :
     await (cached(current, key) || remember(current, key, loadSnapshot(args, key), 32, refreshMs));
@@ -211,5 +211,23 @@ export async function searchTradeAds(args) {
   }
   if (snapshot.status) return snapshot;
   if (snapshot.key !== key) return { status: "snapshot_query_mismatch", snapshotId };
+  return snapshot;
+}
+
+export async function searchTradeAds(args) {
+  const { page, limit } = args;
+  const snapshot = await getTradeAdSnapshot(args);
+  if (snapshot.status) return snapshot;
   return { ...snapshot.result, ...pageOf(snapshot.matches, page, limit) };
+}
+
+export async function getDiscoveryTradeAds({ userId, targetAssetId }) {
+  const maxAgeSeconds = 7 * 86_400;
+  const snapshot = await getTradeAdSnapshot({
+    offeredItems: targetAssetId ? [targetAssetId] : undefined, maxAgeSeconds, limit: 50,
+  });
+  if (snapshot.status) return { ...snapshot, maxAgeSeconds, records: [] };
+  const { snapshotId, ...coverage } = snapshot.result;
+  const records = userId ? snapshot.matches.filter((ad) => ad.userId === userId) : snapshot.matches;
+  return { ...coverage, maxAgeSeconds, records };
 }

@@ -74,7 +74,7 @@ async function readInventory(userId) {
   return { ...base, status: partial ? "partial" : "ok", holdCoverage, assets };
 }
 
-export async function getPlayerInventory({ userId, username, assetId, page, limit }) {
+export async function getPlayerInventorySnapshot({ userId, username, assetId }) {
   let usernameLookup;
   if (username) {
     const key = username.toLowerCase();
@@ -87,16 +87,20 @@ export async function getPlayerInventory({ userId, username, assetId, page, limi
       remember(inventoryCache, resolvedId, readInventory(resolvedId), 100, 120_000))
     : { ...usernameLookup, userId: null, profileUrl: null };
   const matches = assetId ? assets?.filter((asset) => asset.assetId === assetId) : assets;
-  const offset = (page - 1) * limit;
   return {
     ...snapshot,
     ...(usernameLookup ? { username: usernameLookup.username ?? username, usernameLookup } : {}),
     accountTradeEligibility: snapshot.status === "terminated" ? "ineligible" : "unknown",
     assetId: assetId ?? null,
-    page, limit,
     totalAssets: matches?.length ?? null,
     totalCopies: matches?.reduce((sum, asset) => sum + asset.quantity, 0) ?? null,
-    hasMore: Boolean(matches && offset + limit < matches.length),
-    assets: matches?.slice(offset, offset + limit) ?? [],
+    assets: matches ?? [],
   };
+}
+
+export async function getPlayerInventory({ page, limit, ...args }) {
+  const { assets, ...snapshot } = await getPlayerInventorySnapshot(args);
+  const offset = (page - 1) * limit;
+  return { ...snapshot, page, limit, hasMore: offset + limit < assets.length,
+    assets: assets.slice(offset, offset + limit) };
 }

@@ -214,6 +214,16 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       const direction = url.searchParams.get("want_tags");
       assert.equal(url.searchParams.has("offer_vmin"), false);
       if (direction === "downgrade") return new Response(null, { status: 503 });
+      if (offered === "27") {
+        const ad = {
+          id: "discovery", created_at: now - 25, roblox_id: "11", roblox_username: "BothSources",
+          offering: [{ asset_id: "27" }], looking_for: [
+            { asset_id: "25" }, { asset_id: "25" }, { type: "tag", tag: "upgrade" },
+          ], offering_robux: 0, looking_robux: 0,
+        };
+        return Response.json({ page, total: 2, ads: [ad, { ...ad, id: "no-account", roblox_id: null }] });
+      }
+      if (offered === "999") return new Response(null, { status: 429 });
       const sample = {
         id: "5", created_at: now - 20, roblox_id: "99", roblox_username: "RoUtilityTrader",
         offering: [{ asset_id: offered === "8765" ? "8765" : biaId, name: "Fixture" },
@@ -236,6 +246,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         [5, now - 30, 43, "TagTrader", { items: [Number(assetId)] }, { tags: [5, 6] }],
         [3, now - 40, 44, "UnknownItemTrader", { items: [123] }, { items: [9], tags: [6] }],
         [2, now - 120, 45, "OlderTrader", { items: [Number(biaId)] }, { items: [9], tags: [5] }],
+        [7, now - 20, 2, "Legacy Player", { items: [27] }, { items: [9] }],
+        [8, now - 50, 16, "AdOnly", { items: [27] }, { items: [9], robux: 10 }],
+        [9, now - 604_900, 17, "ExpiredLead", { items: [27] }, { items: [9] }],
+        [10, now - 10, 1, "FixtureTrader", { items: [27] }, { items: [9] }],
         [1, now, 46, "Malformed", { items: [null] }, { tags: [5] }],
       ] });
     }
@@ -257,6 +271,15 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       });
       if (id === "999") return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
       if (id === "998") return Response.json({ ...base, asset_id: fedoraId, uaids: [], hasMore: false });
+      if (id === "27") {
+        const pages = [
+          [{ owner_id: null, uaid: "709" }],
+          [{ owner_id: "11", uaid: "711" }, { owner_id: "12", uaid: "712" },
+            { owner_id: "13", uaid: "713" }, { owner_id: "1", uaid: "719" }],
+          [{ owner_id: "11", uaid: "711" }, { owner_id: "15", uaid: "715", owner_name: "UnknownHold" }],
+        ];
+        return Response.json({ ...base, uaids: pages[page], hasMore: page < 2 });
+      }
       if (id === "44444") return Response.json({ ...base, total: 1, known: 1, unknown: 0, hasMore: false,
         uaids: [{ owner_id: "42", owner_name: "FixtureTrader", uaid: null, ciid: collectibleInstanceId }] });
       if (id !== fedoraId) return Response.json({ ...base, total: 0, known: 0, unknown: 0, uaids: [] });
@@ -280,6 +303,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         "legacy player": [[2, "Legacy Player"]],
         fixture: [[1, "FixtureTrader"]],
         duplicate: [[1, "Duplicate"], [2, "duplicate"]],
+        adonly: [[16, "AdOnly"]],
       };
       assert.ok(Object.hasOwn(players, username), `Unexpected username fixture ${username}`);
       return Response.json({ success: true, players: players[username] });
@@ -298,6 +322,11 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         7: { playerAssets: { 25: [501, 501, [502]], 31: null } },
         8: { playerAssets: { 25: [501, 502] }, holds: [501, null] },
         9: { playerId: 1, playerAssets: { 25: [501] } },
+        11: { playerAssets: { 27: [711], 28: [718] }, holds: [] },
+        12: { playerAssets: { 27: [712] }, holds: [712] },
+        13: { playerAssets: {}, holds: [] },
+        15: { playerAssets: { 27: [715] } },
+        16: { playerAssets: { 27: [716, 717], 28: [728] }, holds: [] },
       };
       return Response.json({ ...profile, ...extras[playerId] });
     }
@@ -500,8 +529,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   t.after(() => client.close());
   const { tools } = await client.listTools();
   const outboundTool = "build_outbound_candidates";
-  assert.equal(tools.length, 16);
+  const discoveryTool = "find_outbound_partners";
+  assert.equal(tools.length, 17);
   assert.ok(tools.some(({ name }) => name === outboundTool));
+  assert.ok(tools.some(({ name }) => name === discoveryTool));
   assert.ok(tools.some(({ name }) => name === "get_item_owners"));
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   assert.ok(tools.some(({ name }) => name === "get_item_profile"));
@@ -529,7 +560,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const call = async (name, args) => {
     const result = await client.callTool({ name, arguments: args });
     assert.equal(result.isError, undefined);
-    if (["get_trade_context", "search_community_discussions", itemDiscussionTool].includes(name)) assert.deepEqual(result.content, []);
+    if (["get_trade_context", "search_community_discussions", itemDiscussionTool, discoveryTool].includes(name)) {
+      assert.deepEqual(result.content, []);
+    }
     else assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return result.structuredContent;
   };
@@ -1039,6 +1072,57 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal((await ads({ requestedItems: ["OL"] })).requested[0].reason, "ambiguous");
   assert.equal((await ads({ snapshotId: "97fc114f-ce84-4eb5-95ea-ec753f8e6296" })).status, "snapshot_expired");
   assert.equal((await client.callTool({ name: "search_trade_ads", arguments: { minRequestedValue: 2, maxRequestedValue: 1 } })).isError, true);
+
+  const discover = (args) => call(discoveryTool, { myUserId: "1", ...args });
+  const named = await discover({ partnerUsername: "@ADONLY" });
+  assert.equal(named.mode, "named_partner");
+  assert.equal(named.myInventory.totalCopies, 3);
+  assert.deepEqual(named.partners.map(({ userId, username, availability }) => [userId, username, availability]),
+    [["16", "AdOnly", "items_observed"]]);
+  assert.deepEqual(named.partners[0].inventory.assets.map(({ assetId }) => assetId), ["27", "28"]);
+  assert.equal(named.partners[0].ads[0].preference.itemCoverage, "all");
+  assert.equal(named.partners[0].ads[0].requested.robux, 10);
+  const fromSnapshots = await call(outboundTool, {
+    myAssets: named.myInventory.assets, partnerAssets: named.partners[0].inventory.assets,
+    targetAssetId: "27", pricesByAssetId: { 9: 30, 25: 80, 27: 100 }, maxOverpay: 12,
+  });
+  assert.deepEqual(fromSnapshots.candidates[0].receive.items, [{ id: "27", uaid: "716" }]);
+  assert.equal((await discover({ partnerUsername: "Duplicate" })).status, "ambiguous");
+  assert.equal((await discover({ partnerUsername: "FixtureTrader" })).status, "same_account");
+  const privatePartner = await discover({ partnerUserId: "2", targetAssetId: "27" });
+  assert.equal(privatePartner.partners[0].inventory.status, "private");
+  assert.equal(privatePartner.partners[0].ads[0].preference.itemCoverage, "all");
+
+  const targetFirst = await discover({ targetAssetId: "27", ownerPages: 3 });
+  assert.equal(targetFirst.mode, "target_first");
+  assert.deepEqual(targetFirst.partners.map(({ userId, availability }) => [userId, availability]), [
+    ["16", "target_observed"], ["11", "target_observed"], ["15", "unknown_hold"],
+    ["2", "unconfirmed"], ["12", "reported_hold"], ["13", "not_observed"],
+  ]);
+  const [adOnly, bothSources] = targetFirst.partners;
+  assert.deepEqual(adOnly.inventory.assets.map(({ assetId }) => assetId), ["27"]);
+  assert.deepEqual(adOnly.ownerCopies, []);
+  assert.equal(bothSources.ownerCopies.length, 1);
+  assert.equal(bothSources.ads[0].provider, "routility");
+  assert.deepEqual(bothSources.ads[0].preference, { itemCoverage: "some", requestedItems: [
+    { assetId: "25", quantity: 2, observedCopiesWithoutReportedHold: 1 },
+  ] });
+  assert.deepEqual(targetFirst.coverage.ownerPages.map(({ hiddenCopiesOnPage, hasMore }) => [hiddenCopiesOnPage, hasMore]),
+    [[1, true], [0, true], [0, false]]);
+  assert.equal(targetFirst.coverage.ads.withoutUserId, 1);
+  assert.equal(targetFirst.coverage.ads.partial, true);
+  const bounded = await discover({ targetAssetId: "27", ownerPages: 2, inventoryLimit: 2 });
+  assert.deepEqual(bounded.partners.map(({ userId }) => userId), ["16", "2"]);
+  assert.equal(bounded.coverage.uncheckedAccounts, 3);
+  assert.equal(bounded.coverage.ownerPages.at(-1).hasMore, true);
+  const ownerOutage = await discover({ targetAssetId: "999" });
+  assert.equal(ownerOutage.status, "ok");
+  assert.equal(ownerOutage.coverage.ownerPages[0].reason, "rate_limited");
+  assert.equal(ownerOutage.coverage.ads.sources.routility.status, "unavailable");
+  assert.deepEqual(ownerOutage.partners, []);
+  for (const args of [{}, { partnerUserId: "16", partnerUsername: "AdOnly", targetAssetId: "27" }]) {
+    assert.equal((await client.callTool({ name: discoveryTool, arguments: { myUserId: "1", ...args } })).isError, true);
+  }
 
   for (const [series, key, value, total] of [
     ["rolimons_sales", "price", 12345, 1], ["rolimons_value_changes", "after", 12000, 1], ["roblox_resale", "volume", 4, 3],

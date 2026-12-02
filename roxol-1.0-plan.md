@@ -134,8 +134,8 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
    - [x] Add `build_outbound_candidates` for item-only offers with one requested copy, an optional target asset, and a bounded overpay range.
    - [ ] Support requested baskets with adds and Robux terms.
 2. Find counterparties and inventory matches.
-   - [ ] Support a named counterparty and target-first discovery using public owner lists, inventories, and trade ads.
-   - [ ] Use advertised preferences and inventory coverage to prioritize counterparties.
+   - [x] Add `find_outbound_partners` for exact partner lookup and target-first discovery using public owner lists, inventories, and recent ads from both trade-ad providers.
+   - [x] Prioritize observed copies and explicit ad requests covered by the user's inventory. Expose lookup limits, inventory status, and source coverage.
 3. Rank and present candidates.
    - [ ] Evaluate shortlisted offers using the same item profile and assessment guide as the inbound skill. Check availability, item quality, and UAID risk.
    - [ ] Present partner-and-offer pairs for manual review. Keep trade submission and Roblox session cookies outside the skill.
