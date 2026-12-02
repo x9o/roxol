@@ -20,6 +20,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const biaName = "Black Iron Antlers";
   const fedoraId = "1029025";
   const fedoraName = "The Classic ROBLOX Fedora";
+  const iceValkId = "4390891467";
   const biaPostIds = Array.from({ length: 31 }, (_, index) => String(1450000000000000000n + BigInt(index)));
   const uaid = "9007199254740993";
   const collectibleInstanceId = "c90b0e8f-45ce-4cb9-9a4c-9f68cce9b3f9";
@@ -250,6 +251,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       [assetId]: ["Silver King of the Night ", "SKOTN", 10000, 12000, 12000, 3, 2, -1, -1, -1],
       [biaId]: [biaName, "BIA", 10000, 12000, 12000, 3, 2, -1, -1],
       [fedoraId]: [fedoraName, "CF", 10000, 12000, 12000, 3, 2, -1, -1],
+      [iceValkId]: ["Ice Valkyrie", "IV", 100000, 120000, 120000, 3, 2, -1, -1],
       "9": ["Other Limited", "OL", 22000, -1, 22000, 3, 2, -1, -1, -1],
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
     }, bundles: { "12345": ["Fixture Face", "", 14000, 15000, 15000, 3, 2, -1, -1, -1] } });
@@ -844,6 +846,34 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(byCopy.proofs, undefined);
   assert.equal(byCopy.comparableOverpay, undefined);
 
+  const iceValk = await call("get_trade_context", {
+    give: { items: [" iCe VALK ", "IV"] }, receive: { items: ["Ice Valkyrie"] },
+    proofLimit: 0, discussionLimit: 0,
+  });
+  const iceValkKey = `asset:${iceValkId}`;
+  assert.deepEqual(iceValk.give.items.map(({ item }) => item), [iceValkKey, iceValkKey]);
+  assert.equal(iceValk.receive.items[0].item, iceValkKey);
+  assert.deepEqual(iceValk.nominalWL, { rap: -100000, value: -120000 });
+  assert.equal(iceValk.give.knownTotals, undefined);
+
+  const partialNames = await call("get_trade_context", {
+    give: { items: ["Black Iron", "Limited"] },
+    receive: { items: ["Ice Valk", { query: "missing item", quantity: 2 }], robux: 100 },
+    proofLimit: 0, discussionLimit: 0,
+  });
+  assert.equal(partialNames.give.items[0].resolution, "partial_match");
+  assert.deepEqual(partialNames.give.items[0].matches, [{ id: biaId, kind: "asset", name: biaName }]);
+  assert.equal(partialNames.give.items[1].resolution, "partial_match");
+  assert.equal(partialNames.give.items[1].matches[0].id, "9");
+  assert.equal(partialNames.receive.items[1].resolution, "not_found");
+  assert.equal(partialNames.receive.totalRap, null);
+  assert.equal(partialNames.receive.totalValue, null);
+  assert.deepEqual(partialNames.receive.knownTotals, {
+    itemRap: 100000, itemValue: 120000, totalRap: 100070, totalValue: 120070,
+    missingRapCopies: 2, missingValueCopies: 2,
+  });
+  assert.deepEqual(partialNames.nominalWL, { rap: null, value: null });
+
   const screened = await call("get_trade_context", {
     give: { items: [{ id: assetId, uaid: "501" }, { id: assetId, uaid: "503" }] },
     receive: { items: [{ id: assetId, uaid: "502" }, { id: assetId, uaid: "504" },
@@ -938,17 +968,18 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(reviewedContext.comparableOverpay.sampleSize, 0);
   assert.equal(reviewedContext.comparableOverpay.median, null);
   assert.equal(reviewedContext.comparableOverpay.samples[0].reason, "unknown_robux_or_fee");
+  assert.equal(reviewedContext.comparableOverpay.diagnostics.pricingFailures, 1);
   assert.equal(reviewedContext.items["asset:9"].proofs.postIds[0], postId);
   assert.equal(reviewedContext.sources[reviewedContext.items["asset:9"].proofs.discord].httpStatus, 429);
   assert.equal((await client.callTool({ name: "get_item_stats", arguments: { id: "https://example.com" } })).isError, true);
   assert.equal((await originalFetch(endpoint, { method: "POST", headers: { Origin: "https://example.com" } })).status, 403);
 });
 
-test("trade context OP benchmarks orient proofs, reprice both baskets, and count each screenshot once", () => {
+test("trade context OP benchmarks match a CF downgrade, deduplicate proofs, and report exclusions", () => {
   const now = Date.parse("2026-12-02T00:00:00Z");
   const at = "2026-11-25T00:00:00Z";
   const item = (id, quantity = 1, kind = "asset") => ({ kind, id, quantity });
-  const [focal, filler, other] = [item("1"), item("2"), item("3", 1, "bundle")];
+  const [focal, filler, other] = [item("1029025"), item("2"), item("3", 1, "bundle")];
   const offered = [focal];
   const requested = [item("2", 2)];
   const proof = (baskets, robux, hash, extra) => ({
@@ -957,7 +988,7 @@ test("trade context OP benchmarks orient proofs, reprice both baskets, and count
     ...extra,
   });
   const exact = proof([[filler, filler], [focal]], [100, 20], "exact");
-  const focalMatch = proof([[focal], [other, filler]], [0, 0], "focal");
+  const focalMatch = proof([[other, filler], [focal]], [0, 0], "focal");
   const indexed = { ...focalMatch, status: "indexed", evidenceSha256: "focal", postedAt: at, attachment: "image" };
   const proofRecords = new Map([
     ["exact", { reviewed: exact }],
@@ -971,7 +1002,7 @@ test("trade context OP benchmarks orient proofs, reprice both baskets, and count
   const side = (basket, robux) => ({ robux, items: basket.map(({ kind, id, quantity }) =>
     ({ item: `${kind}:${id}`, quantity })) });
   const feed = new Map([
-    ["asset:1", { value: 1000, rap: 999, checkedAt: now }],
+    ["asset:1029025", { value: 1000, rap: 999, checkedAt: now }],
     ["asset:2", { value: null, rap: 475, checkedAt: now }],
     ["bundle:3", { value: 625, checkedAt: now }],
   ]);
@@ -980,12 +1011,23 @@ test("trade context OP benchmarks orient proofs, reprice both baskets, and count
   assert.equal(stats.proposedOverpay, 20);
   assert.equal(stats.comparableCount, 2);
   assert.equal(stats.sampleSize, 2);
+  assert.deepEqual(stats.diagnostics, { candidatesFound: 7, wrongTradeShape: 1, unparsedProofs: 1,
+    pricingFailures: 0, outsideWindow: 1, excludedTradePosts: 1 });
   assert.equal(stats.median, 50);
   assert.deepEqual(stats.range, [0, 100]);
   assert.deepEqual(stats.quartiles, [25, 75]);
   assert.deepEqual(stats.samples.map(({ match, overpay, dateBasis }) => [match, overpay, dateBasis]), [
     ["exact_baskets", 0, "reported_completion"], ["same_focal_item_and_shape", 100, "discord_post"],
   ]);
+  proofRecords.delete("exact");
+  feed.delete("bundle:3");
+  const unpriced = comparableOverpay({ given: side(offered, 0), received: side(requested, 100),
+    proofRecords, feed, tradeId: "42", now });
+  assert.equal(unpriced.sampleSize, 0);
+  assert.equal(unpriced.comparableCount, 1);
+  assert.equal(unpriced.samples[0].reason, "missing_market_price");
+  assert.deepEqual(unpriced.diagnostics, { candidatesFound: 6, wrongTradeShape: 1, unparsedProofs: 1,
+    pricingFailures: 1, outsideWindow: 1, excludedTradePosts: 1 });
 });
 
 test("community discussions pace requests by guild, retry short limits, and reuse searches", async () => {

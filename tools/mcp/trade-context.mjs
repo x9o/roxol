@@ -69,15 +69,17 @@ async function resolveItem(input, lookUpCopy, ref) {
   let target = numericId ? { kind: kind ?? "asset", id: numericId } : null;
   let lookup;
   if (query && !numericId) {
-    const search = await findItems({ query, kind, exact: true, limit: 4 });
+    const search = await findItems({ query, kind, exact: true, suggestPartials: true, limit: 4 });
     if (search.total === 1) {
       const [match] = search.items;
       target = { kind: match.kind, id: match.id };
     } else {
       entry.query = query;
-      entry.resolution = search.status === "unavailable" ? "unavailable" : search.total ? "ambiguous" : "not_found";
+      entry.resolution = search.status === "unavailable" ? "unavailable" : search.total ? "ambiguous"
+        : search.suggestions ? "partial_match" : "not_found";
       entry.searchSources = Object.values(search.sources).map(ref);
-      if (search.total) entry.matches = search.items.map(({ id, kind, name }) => ({ id, kind, name }));
+      const matches = search.suggestions ?? search.items;
+      if (matches.length) entry.matches = matches.map(({ id, kind, name }) => ({ id, kind, name }));
     }
   }
   if (hasCopy) {
@@ -186,19 +188,28 @@ function addProofs(result, proofs, proofRecords, ref) {
 function sideTotals(entries, items, robux, effectiveRobux) {
   const tally = (field) => {
     let total = 0;
+    let missingCopies = 0;
     for (const { item, quantity, resolution } of entries) {
       const metric = items[item]?.[field];
-      if (resolution || metric == null) return null;
-      total += metric * quantity;
+      if (resolution || metric == null) missingCopies += quantity;
+      else total += metric * quantity;
     }
-    return Number.isSafeInteger(total) ? total : null;
+    return { subtotal: Number.isSafeInteger(total) ? total : null, missingCopies };
   };
-  const rap = tally("rap");
-  const value = tally("value");
+  const knownRap = tally("rap");
+  const knownValue = tally("value");
+  const rap = knownRap.missingCopies ? null : knownRap.subtotal;
+  const value = knownValue.missingCopies ? null : knownValue.subtotal;
   const withRobux = (amount) => amount != null && effectiveRobux != null && Number.isSafeInteger(amount + effectiveRobux)
     ? amount + effectiveRobux : null;
   return { items: entries, robux, ...(robux !== effectiveRobux ? { effectiveRobux } : {}),
-    itemRap: rap, itemValue: value, totalRap: withRobux(rap), totalValue: withRobux(value) };
+    itemRap: rap, itemValue: value, totalRap: withRobux(rap), totalValue: withRobux(value),
+    ...(knownRap.missingCopies || knownValue.missingCopies ? { knownTotals: {
+      itemRap: knownRap.subtotal, itemValue: knownValue.subtotal,
+      totalRap: withRobux(knownRap.subtotal), totalValue: withRobux(knownValue.subtotal),
+      missingRapCopies: knownRap.missingCopies, missingValueCopies: knownValue.missingCopies,
+    } } : {}),
+  };
 }
 
 export async function tradeContext(args, reviewed, readLiveProofs, proofOptions, readDiscussions) {

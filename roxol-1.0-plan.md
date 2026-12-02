@@ -11,6 +11,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve independent market and proof data concurrently.
 - [x] Return optional tracked ownership and identify copy mismatches or duplicate copies.
 - [x] Return comparable overpay (OP) statistics from recent reviewed and indexed proofs on a common current pricing basis.
+- [x] Resolve the Ice Valk alias, suggest matches for partial names, and preserve priced subtotals when trade entries are unresolved.
+- [x] Report comparable-proof candidate and exclusion counts and verify matching for a Classic Fedora downgrade.
 - [x] Include relevant community discussions in trade context on local MCP and the configured ChatGPT endpoint.
 - [x] Flag exact UAID matches in Rotility's stolen-item registry and distinguish active from disputed reports. Include RoUtility observation dates and coverage to help corroborate reports.
 

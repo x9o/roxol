@@ -48,30 +48,47 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
 
   const offeredKeys = offered.map(basketKey);
   const windowStart = now - recentDays * 86_400_000;
+  const diagnostics = {
+    candidatesFound: proofRecords.size, wrongTradeShape: 0, unparsedProofs: 0,
+    pricingFailures: 0, outsideWindow: 0, excludedTradePosts: 0,
+  };
   const candidates = [];
   for (const [postId, post] of proofRecords) {
     const review = post.reviewed ?? (post.baskets ? post : null);
-    if (tradeId && review?.tradeId === tradeId) continue;
+    if (tradeId && review?.tradeId === tradeId) {
+      diagnostics.excludedTradePosts++;
+      continue;
+    }
     const indexed = (post.screenshots ?? []).filter(({ status }) => status === "indexed");
-    for (const proof of [...(review ? [review] : []), ...indexed]) {
+    const parsed = [...(review ? [review] : []), ...indexed].filter(({ baskets }) =>
+      baskets?.length === 2 && baskets.every(validBasket));
+    if (!parsed.length) diagnostics.unparsedProofs++;
+    for (const proof of parsed) {
       const hashes = proof === review ? proof.evidenceSha256 : [proof.evidenceSha256];
       const reviewedDate = proof === review || (review && hashes.some((hash) => review.evidenceSha256.includes(hash)));
       const at = reviewedDate ? review.completedAtReported : proof.postedAt ?? post.postedAt;
       const time = Date.parse(at);
-      if (!(time > windowStart && time <= now) || !proof.baskets.every(validBasket)) continue;
+      if (!(time > windowStart && time <= now)) {
+        diagnostics.outsideWindow++;
+        continue;
+      }
       const comparable = orient(proof.baskets, offered, offeredKeys);
-      if (!comparable) continue;
+      if (!comparable) {
+        diagnostics.wrongTradeShape++;
+        continue;
+      }
       const { side, match } = comparable;
       const [give, receive] = [side, 1 - side].map((index) => basketValue(proof.baskets[index], feed));
-      const robux = proof.afterFees.netRobux[side];
-      const reason = give == null || receive == null ? "missing_market_price" :
+      const robux = proof.afterFees?.netRobux?.[side];
+      let reason = give == null || receive == null ? "missing_market_price" :
         robux == null ? "unknown_robux_or_fee" : null;
       const net = reason ? null : receive - give + robux;
+      if (!reason && !Number.isSafeInteger(net)) reason = "invalid_overpay";
       candidates.push({
         hashes,
         sample: { postId, ...(proof.attachment ? { attachment: proof.attachment } : {}), match, at,
           dateBasis: reviewedDate ? "reported_completion" : "discord_post",
-          overpay: Number.isSafeInteger(net) ? net : null, ...(reason ? { reason } : {}) },
+          overpay: reason ? null : net, ...(reason ? { reason } : {}) },
       });
     }
   }
@@ -98,6 +115,7 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
       ? { ...best, overpay: null, reason: "conflicting_proof_amounts" } : best;
   }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.postId.localeCompare(b.postId));
   const values = samples.flatMap(({ overpay }) => overpay == null ? [] : [overpay]);
+  diagnostics.pricingFailures = samples.length - values.length;
   const prices = offered.map((basket) => basketValue(basket, feed));
   const payments = [given, received].map(({ robux }) => ({ amount: robux, basis: "offered" }));
   const proposed = proofRobux(offered, payments, prices.map((value) => ({ value }))).netValue[0];
@@ -107,7 +125,7 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
     perspective: "received_minus_given_after_robux_fee",
     window: { fromExclusive: new Date(windowStart).toISOString(), to: new Date(now).toISOString() },
     proposedOverpay: Number.isSafeInteger(proposed) ? proposed : null,
-    sampleSize: values.length, comparableCount: samples.length,
+    sampleSize: values.length, comparableCount: samples.length, diagnostics,
     ...distribution(values),
     range: values.length ? [Math.min(...values), Math.max(...values)] : null,
     samples,

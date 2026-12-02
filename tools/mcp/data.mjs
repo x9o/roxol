@@ -14,6 +14,7 @@ const changeCache = new Map();
 const changeLogCache = new Map();
 const copyHistoryCache = new Map();
 const valueChangeLog = "https://www.rolimons.com/valuechanges";
+const itemAliases = new Map([["ice valk", "asset:4390891467"]]);
 let valueChangesRetryAt = 0;
 
 const unavailable = (source, httpStatus) => ({ status: "unavailable", source, httpStatus });
@@ -27,7 +28,7 @@ function snapshot(source, row, feedAvailable, checkedAt) {
   return { ...observed(source, checkedAt ?? row.checkedAt), data: row };
 }
 
-export async function findItems({ query, limit, kind, exact = false }) {
+export async function findItems({ query, limit, kind, exact = false, suggestPartials = false }) {
   const [feed, utility] = await Promise.all([market.readItemFeed(), readUtility()]);
   const names = new Map();
   for (const [key, item] of feed ?? []) {
@@ -38,16 +39,20 @@ export async function findItems({ query, limit, kind, exact = false }) {
     const key = keyOf({ kind: "asset", id });
     if (!names.has(key)) names.set(key, { kind: "asset", id, name: item.name, acronym: item.acronym, provider: "RoUtility" });
   }
-  const term = query.toLowerCase();
+  const term = query.trim().toLowerCase();
+  const alias = itemAliases.get(term);
   const matches = [];
-  for (const item of names.values()) {
+  const partials = [];
+  for (const [key, item] of names) {
     if (kind && item.kind !== kind) continue;
     const name = item.name.trim().toLowerCase();
     const score = item.id === term || item.acronym?.trim().toLowerCase() === term ? 0 :
-      name === term ? 1 : name.startsWith(term) ? 2 : name.includes(term) ? 3 : Infinity;
+      name === term || key === alias ? 1 : name.startsWith(term) ? 2 : name.includes(term) ? 3 : Infinity;
     if (score <= (exact ? 1 : 3)) matches.push({ item, score });
+    else if (suggestPartials && score <= 3) partials.push({ item, score });
   }
-  matches.sort((a, b) => a.score - b.score || a.item.name.localeCompare(b.item.name));
+  const rank = (a, b) => a.score - b.score || a.item.name.localeCompare(b.item.name);
+  matches.sort(rank);
   return {
     status: !feed && !utility.items ? "unavailable" : "ok",
     sources: {
@@ -56,6 +61,9 @@ export async function findItems({ query, limit, kind, exact = false }) {
       routility: { source: utilityFeed, status: utility.status, checkedAt: utility.checkedAt ?? null },
     },
     total: matches.length, items: matches.slice(0, limit).map(({ item }) => item),
+    ...(!matches.length && partials.length ? {
+      suggestions: partials.sort(rank).slice(0, limit).map(({ item }) => item),
+    } : {}),
   };
 }
 
