@@ -3,6 +3,7 @@ import { z } from "zod";
 import targets from "../../extension/shared/market_targets.js";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
+import { shapeFor } from "../overpay/stats.mjs";
 
 export const proofOrigin = Object.freeze({
   name: "`value-requests` channel in Rolimon's official Discord",
@@ -192,6 +193,13 @@ export function indexProof(index, record, baskets) {
     if (!index.has(key)) index.set(key, []);
     index.get(key).push(record);
   }
+}
+
+export function withProofDirection(proof) {
+  const { baskets } = proof;
+  const standaloneSide = [0, 1].find((side) => shapeFor(baskets, side) === "one-for-many");
+  return { ...proof, direction: standaloneSide === undefined ? null :
+    baskets.map((_, side) => side === standaloneSide ? "downgrade" : "upgrade") };
 }
 
 export function createFaceAliases() {

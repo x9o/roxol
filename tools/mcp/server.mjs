@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { copyHistory, findItems, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
-import { createFaceAliases, loadProofs, proofAttachment, proofOrigin } from "./proofs.mjs";
+import { createFaceAliases, loadProofs, proofAttachment, proofOrigin, withProofDirection } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { tradeContext, tradeContextInput } from "./trade-context.mjs";
@@ -85,6 +85,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
       .refine(({ userId, username }) => Boolean(userId) !== Boolean(username), "Provide either userId or username."), getPlayerInventory);
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
+    "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
     "Prioritise recency, trade direction and the current Value cycle over sample size. " +
     "Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.",
@@ -101,8 +102,15 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
         [item] = search.items;
         if (!item) return { instanceId, query, status: search.status === "ok" ? "not_found" : search.status, sources: search.sources };
       }
-      return { instanceId, ...await tradeProofs(proofs, { id: item.id, kind: item.kind },
-        { ...args, inferKind: Boolean(numericId && !kind), itemName: item.name, itemAcronym: item.acronym }, readLiveProofs, proofOptions) };
+      const result = await tradeProofs(proofs, { id: item.id, kind: item.kind },
+        { ...args, inferKind: Boolean(numericId && !kind), itemName: item.name, itemAcronym: item.acronym }, readLiveProofs, proofOptions);
+      if (result.records) result.records = result.records.map(({ reviewed, screenshots, ...record }) => ({
+        ...(record.baskets ? withProofDirection(record) : record),
+        ...(reviewed ? { reviewed: withProofDirection(reviewed) } : {}),
+        ...(screenshots ? { screenshots: screenshots.map((proof) =>
+          proof.status === "indexed" ? withProofDirection(proof) : proof) } : {}),
+      }));
+      return { instanceId, ...result };
     }, { readOnly: false });
   server.registerTool("get_trade_proof_image", {
     description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,

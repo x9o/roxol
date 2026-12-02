@@ -743,6 +743,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(live.hasMore, true);
   assert.equal(live.records[0].postId, "1450000001000000000");
   assert.equal(live.records[0].content, tradeCaption);
+  assert.equal(live.records[0].direction, undefined);
   const older = await call("get_trade_proofs", { ...proofArgs, limit: 1, page: 2 });
   assert.equal(older.hasMore, false);
   assert.equal(older.records[0].postId, postId);
@@ -750,9 +751,12 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(older.records[0].content, tradeCaption);
   assert.deepEqual(older.records[0].attachments, [attachment]);
   assert.deepEqual(older.records[0].attachmentLinks, [{ attachment, imageUrl: cdnUrl(imageId) }]);
+  assert.deepEqual(older.records[0].reviewed.direction, ["upgrade", "downgrade"]);
 
   const parsed = await call("get_trade_proofs", { ...proofArgs, readScreenshots: true, limit: 1, page: 2 });
   const [screenshot] = parsed.records[0].screenshots;
+  const { direction, ...storedScreenshot } = screenshot;
+  assert.equal(direction, null);
   assert.equal(screenshot.status, "indexed");
   assert.equal(screenshot.priceBasis, "screenshot");
   assert.equal(screenshot.baskets[0][0].quantity, 2);
@@ -779,16 +783,16 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const partial = await screenshots.read(live.records[0], partialAttachment);
   assert.equal(partial.status, "incomplete");
   assert.equal(partial.afterFees, undefined);
-  assert.deepEqual(screenshots.forPost(postId), [screenshot]);
+  assert.deepEqual(screenshots.forPost(postId), [storedScreenshot]);
   const reloaded = await createScreenshotIndex(screenshotOptions);
   const restored = await tradeProofs(null, { kind: "asset", id: "44444" }, { page: 1, limit: 1 },
     readLiveProofs, { readAliases: async () => null, screenshots: reloaded });
-  assert.deepEqual(restored.records[0].screenshots, [screenshot]);
+  assert.deepEqual(restored.records[0].screenshots, [storedScreenshot]);
   const saved = JSON.parse(await readFile(path.join(indexDirectory, `${postId}-discord-${imageId}.json`), "utf8"));
   const legacyAttachment = "https://nevos-extension.com/api/proofs/images/123456";
   await writeFile(path.join(indexDirectory, `${postId}-123456.json`), JSON.stringify({ ...saved, attachment: legacyAttachment }));
   const migrated = await createScreenshotIndex(screenshotOptions);
-  assert.deepEqual(migrated.forPost(postId), [{ ...screenshot, attachment: legacyAttachment }, screenshot]);
+  assert.deepEqual(migrated.forPost(postId), [{ ...storedScreenshot, attachment: legacyAttachment }, storedScreenshot]);
 
   const context = await call("get_trade_context", {
     give: { items: ["SKOTN", { query: "Silver King of the Night", uaid }], robux: 100 },
@@ -831,7 +835,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(Object.keys(context.proofs).length, 2);
   assert.deepEqual(context.proofOrigin, live.proofOrigin);
   assert.equal(context.proofs[postId].discordUrl, link);
-  assert.deepEqual(context.proofs[postId].screenshots, [screenshot]);
+  assert.deepEqual(context.proofs[postId].screenshots, [storedScreenshot]);
   assert.deepEqual(context.proofs[postId].discord.attachmentLinks, [{ attachment, imageUrl: cdnUrl(imageId) }]);
   assert.deepEqual(context.items[givenKey].proofs.postIds, context.items["asset:9"].proofs.postIds);
 
@@ -952,6 +956,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     assert.equal(fallback.total, 1);
     assert.deepEqual(fallback.records[0].robux, [0, null]);
     assert.equal(fallback.records[0].source, link);
+    assert.deepEqual(fallback.records[0].direction, ["upgrade", "downgrade"]);
   }
   const requestCount = urls.length;
   const beyond = await call("get_trade_proofs", { ...proofArgs, page: 2, limit: 1 });
