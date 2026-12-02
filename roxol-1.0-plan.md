@@ -76,11 +76,11 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Retrieve reseller depth and calculate 7- and 30-day resale volumes and historical Value and RAP changes in existing tools.
 - [x] Calculate historical OP distributions and sample counts in the standalone overpay analysis.
 - [ ] Integrate provider valuation discrepancies, typical OP, OP distribution, and comparable trade frequency into the shared profile.
-- [ ] Include sales frequency, green sales percentage, and reseller depth as liquidity measures.
+- [ ] Include sales frequency, green sales percentage, and reseller depth in the shared profile. Existing market tools already return these measures.
 - [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.
 - [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
 - [x] Match active or disputed stolen-item reports by exact UAID in `get_trade_context`. Show ownership observations as context for corroborating reports.
-- [ ] Incorporate copy risk signals into the shared item assessment.
+- [ ] Incorporate the existing copy risk signals into the shared profile.
 
 ### Shared skill instructions
 
@@ -93,6 +93,10 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 
 ## 4. Update the inbound skill
 
+The inbound skill is usable today through the existing MCP tools. This section is complete once the skill uses the [shared analytics and item profile](#3-build-the-shared-item-assessment-system) and the integrated workflow has been verified.
+
+### Implemented with existing MCP tools
+
 - [x] Start with one trade-context call for both baskets and request ownership history when copy identifiers are available.
 - [x] Lead with W, L, or Fair. Reserve Fair for genuinely balanced trades and report net fee-adjusted OP or lowball, decisive reasoning, and supporting proofs.
 - [x] Compare liquidity and downside, review tracked copy history, and warn about material ownership concerns and coverage gaps.
@@ -101,10 +105,15 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Compare Rolimon's and RoUtility totals on separate bases. Let current or trade-date evidence guide the verdict when the totals disagree, and keep proof comparisons on a matching basis.
 - [x] Remove confidence ratings from the output.
 
+### Remaining integration
+
+- [ ] Once the shared item profile is available, use it for provider valuations, liquidity and downside metrics, comparable overpay, and copy risk. Keep trade-specific context for both baskets and their proofs.
+- [ ] Verify the integrated inbound workflow on the existing historical, provider-disagreement, and copy-risk cases. Check that verdicts and evidence coverage remain correct when the metrics come from the shared profile.
+
 ## 5. Create the outbound skill
 
 - [ ] Use supplied inventory, trade ads, and compatible combinations to identify potential exchanges.
-- [ ] Compare candidates using the same assessment guide as the inbound skill.
+- [ ] Compare candidates using the same shared item profile and assessment guide as the inbound skill.
 - [ ] Account for inventory availability, trade holds, counterparty preferences, item quality, and UAID risks.
 - [ ] Present candidate exchanges for manual review. Keep trade submission and Roblox session cookies outside the skill.
 
@@ -119,7 +128,7 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 - [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
 - [x] Test deeper discussion pagination, conversation grouping and ranking, reply and neighbor context, coverage counts, and unavailable history.
 - [x] Test inbound interpretation of community sentiment, trading terminology, and item references with mock conversations and partial channel coverage.
-- [ ] Verify both skills apply the same assessment method.
+- [ ] Verify both skills use the shared item profile and apply the same assessment guide.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
@@ -129,9 +138,10 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 2. Implement UAID risk screening.
 3. Implement community discussion retrieval.
 4. Create shared item-assessment instructions.
-5. Rewrite and test the inbound skill.
-6. Implement inventory and owner lookup.
-7. Create and test the outbound skill.
-8. Optimize performance.
+5. Update and test the inbound skill using the existing MCP tools.
+6. Build the shared analytics module and item profile, then integrate and verify them in the inbound skill.
+7. Implement inventory and owner lookup.
+8. Create and test the outbound skill using the shared item profile.
+9. Optimize performance.
 
 Community discussion access, inventory visibility, and reliable stolen-item reports remain dependencies. Future item performance and counterparty acceptance remain uncertain.
