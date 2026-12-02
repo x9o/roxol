@@ -287,9 +287,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       "9": ["Other Limited", "OL", 22000, -1, 22000, 3, 2, -1, -1, -1],
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
     }, bundles: { "12345": ["Fixture Face", "", 14000, 15000, 15000, 3, 2, -1, -1, -1] } });
-    if (url.pathname === "/api/public/items") return Response.json({ items: [{
-      id: assetId, name: "Silver King of the Night", rap: 10000, value: 0, copies: 220,
-    }] });
+    if (url.pathname === "/api/public/items") return Response.json({ items: [
+      { id: assetId, name: "Silver King of the Night", rap: 10000, value: 0, copies: 220 },
+      { id: biaId, name: biaName, rap: 9500, value: 8000 },
+    ] });
     if (url.pathname === "/v1/catalog/items/details") return Response.json({ data: [{
       itemType: "Asset", id: assetId, name: "Silver King of the Night", recentAveragePrice: 10001, isLimited: true,
     }] });
@@ -408,9 +409,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 15);
   assert.ok(tools.some(({ name }) => name === "get_item_owners"));
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
+  assert.ok(tools.some(({ name }) => name === "get_item_profile"));
   const itemDiscussionTool = "get_item_community_discussion";
   assert.ok(tools.some(({ name }) => name === itemDiscussionTool));
   const proofChannelName = "`value-requests` channel in Rolimon's official Discord";
@@ -704,6 +706,43 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(unknownStats.robloxResellerDepth.checkedAt, null);
   assert.equal(unknownStats.robloxResellerDepth.totalActiveListings, null);
 
+  const [profile, bundleProfile, unknownProfile] = await Promise.all([
+    call("get_item_profile", { id: assetId }),
+    call("get_item_profile", { id: "12345", kind: "bundle" }),
+    call("get_item_profile", { id: "777" }),
+  ]);
+  assert.deepEqual(profile.valuations.rolimons, {
+    source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt, status: "ok", value: 12000,
+  });
+  assert.deepEqual(profile.valuations.routility, {
+    source: stats.routility.source, checkedAt: stats.routility.checkedAt, status: "unassigned", value: null,
+  });
+  assert.deepEqual(profile.rap, { source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt,
+    provider: "rolimons", status: "ok", amount: 10000 });
+  assert.deepEqual(profile.robloxResellerDepth, depth);
+  assert.equal(bundleProfile.valuations.routility.status, "unsupported");
+  assert.equal(bundleProfile.robloxResellerDepth.totalActiveListings, 0);
+  assert.equal(unknownProfile.rap.amount, null);
+  assert.equal(unknownProfile.valuations.rolimons.status, "not_found");
+  assert.equal(unknownProfile.robloxResellerDepth.totalActiveListings, null);
+  for (const { salesFrequency, greenSales } of unknownProfile.windows) {
+    assert.equal(salesFrequency.copiesPerDay, null);
+    assert.equal(greenSales.percent, null);
+  }
+  assert.deepEqual(partialContext.items[`asset:${biaId}`].profile.robloxResellerDepth, partialDepth);
+  const opposing = await call("get_trade_context", {
+    give: { items: [assetId] }, receive: { items: [biaId], robux: 1000 }, proofLimit: 0, discussionLimit: 0,
+  });
+  const netByProvider = (provider) => {
+    const total = (side) => (side.effectiveRobux ?? side.robux) + side.items.reduce((sum, { item, quantity }) => {
+      const { valuations, rap } = opposing.items[item].profile;
+      return sum + quantity * (valuations[provider].value ?? rap.amount);
+    }, 0);
+    return total(opposing.receive) - total(opposing.give);
+  };
+  assert.equal(netByProvider("rolimons"), 700);
+  assert.equal(netByProvider("routility"), -1300);
+
   const ads = (args) => call("search_trade_ads", args);
   const first = await ads({ direction: "upgrade", limit: 1 });
   assert.equal(first.total, 5);
@@ -984,6 +1023,10 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(context.nominalWL, { rap: 2110, value: -1890 });
   assert.equal(context.items["asset:9"].valueBasis, "rap");
   assert.deepEqual(context.items[givenKey].robloxResellerDepth, depth);
+  assert.deepEqual(context.items[givenKey].profile.valuations, profile.valuations);
+  assert.equal(context.items["asset:9"].profile.valuations.rolimons.status, "unassigned");
+  assert.equal(context.items["asset:9"].profile.valuations.routility.status, "not_found");
+  assert.equal(context.items["asset:9"].profile.rap.amount, 22000);
   assert.deepEqual(context.items["asset:9"].robloxResellerDepth, unvaluedStats.robloxResellerDepth);
   assert.equal(urls.filter((url) => url.startsWith(depth.source)).length, 2);
   assert.equal(context.items[givenKey].sales.records[0].price, 12345);
@@ -1054,6 +1097,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       { id: assetId, uaid: "888" }, { id: assetId, uaid: "505" }] }, proofLimit: 0, discussionLimit: 0,
   });
   assert.equal(screened.ownership, undefined);
+  assert.deepEqual(Object.keys(screened.items), [givenKey]);
+  assert.equal(screened.items[givenKey].profile.copyRisk, undefined);
   const active = screened.give.items[0].copyRisk;
   assert.equal(active.ownership.status, "ok");
   const ownerSource = screened.sources[active.ownership.source];

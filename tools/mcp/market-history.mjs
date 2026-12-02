@@ -1,6 +1,6 @@
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
-import { history, readValueChangeLog, valueHistory } from "./data.mjs";
+import { history, readValueChangeLog, rolimonsFeed, valueHistory } from "./data.mjs";
 import { changeReason, coveredValueLog, day, iso, measuredChange, percent, saleVolume, trackedCoversAll } from "./market-metrics.mjs";
 
 function summarizeChange(basis, days, item, data, cutoff, now) {
@@ -8,6 +8,9 @@ function summarizeChange(basis, days, item, data, cutoff, now) {
   const status = change.difference !== null ? "ok" : data.status === "ok" ? "unavailable" : data.status;
   return {
     ...change, status,
+    source: change.source ?? null,
+    checkedAt: typeof data.checkedAt === "number" ? iso(data.checkedAt) : data.checkedAt ?? null,
+    endSource: rolimonsFeed,
     ...(change.difference === null && {
       reason: item.checkedAt == null ? "missing_snapshot" : changeReason(item, data, change, now),
     }),
@@ -33,10 +36,9 @@ function greenSales(item, tracked, cutoff, now) {
   };
 }
 
-export async function getMarketHistory(item, args) {
-  const [records, feed, tracked, resale, log] = await Promise.all([
-    history(item, args), market.readItemFeed(), market.readTrackedSales(item),
-    market.readResale(item), readValueChangeLog(),
+export async function readMarketSummary(item, resaleRequest = market.readResale(item)) {
+  const [feed, tracked, resale, log] = await Promise.all([
+    market.readItemFeed(), market.readTrackedSales(item), resaleRequest, readValueChangeLog(),
   ]);
   const now = Date.now();
   const row = feed?.get(targets.keyOf(item));
@@ -53,5 +55,10 @@ export async function getMarketHistory(item, args) {
       greenSales: greenSales(item, tracked, cutoff, now),
     };
   }));
-  return { ...records, summary: { asOf: iso(now), windows } };
+  return { asOf: iso(now), windows };
+}
+
+export async function getMarketHistory(item, args) {
+  const [records, summary] = await Promise.all([history(item, args), readMarketSummary(item)]);
+  return { ...records, summary };
 }

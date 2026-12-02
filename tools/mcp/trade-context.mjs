@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { copyHistory, findItems, history, itemStatsBatch, sourceIndex, tradeProofs } from "./data.mjs";
+import { getItemProfile } from "./item-profile.mjs";
 import { proofOrigin } from "./proofs.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
 import { buildCopyRisk, canCheckReports, ownershipSampleLimit, readCopyReports } from "./copy-risk.mjs";
@@ -103,23 +104,20 @@ function compactOwnership(lookup, limit, source) {
   return { source, ...(lookup.hasMore || ordered.length > limit ? { hasMore: true } : {}), records: ordered.slice(0, limit) };
 }
 
-function itemSnapshot(stats, resale, ref) {
+function itemSnapshot(stats, profile, ref) {
   const { rolimons, routility, roblox, robloxBestPrice, rolimonsDailySales } = stats;
   const roli = rolimons.data;
   const utility = routility.data;
-  const native = roblox.data;
   const sources = Object.fromEntries(Object.entries({
     rolimons, routility, roblox, robloxBestPrice, rolimonsDailySales,
   }).map(([name, metadata]) => [name, ref(metadata)]));
-  const rap = roli?.rap ?? native?.rap ?? resale.rap ?? utility?.rap ?? null;
-  const rapProvider = roli?.rap != null ? "rolimons" : native?.rap != null ? "roblox"
-    : resale.rap != null ? "robloxResale" : utility?.rap != null ? "routility" : undefined;
+  const { amount: rap, provider: rapProvider } = profile.rap;
   const value = roli?.value ?? (utility?.value > 0 ? utility.value : null) ?? roli?.fallbackValue ?? rap;
   const valueBasis = roli?.value != null ? "rolimons_assigned" : utility?.value > 0 ? "routility_assigned"
     : roli?.fallbackValue != null && roli.fallbackValue !== rap ? "rolimons_fallback"
       : value != null ? "rap" : undefined;
   const details = Object.fromEntries(Object.entries({
-    name: (roli?.name ?? native?.name ?? utility?.name)?.trim(),
+    name: profile.name,
     acronym: (roli?.acronym ?? utility?.acronym)?.trim(),
     demand: roli?.demand ?? utility?.demand,
     trend: roli?.trend ?? utility?.trend,
@@ -129,7 +127,7 @@ function itemSnapshot(stats, resale, ref) {
     dailySales: rolimonsDailySales.average,
   }).filter(([, value]) => value != null));
   return {
-    ...details, rap, rapProvider, value, valueBasis, sources,
+    ...details, rap, rapProvider: rapProvider ?? undefined, value, valueBasis, sources,
     ...(roli?.demand == null && utility?.demand != null ? { demandProvider: "routility" } : {}),
     ...(roli?.trend == null && utility?.trend != null ? { trendProvider: "routility" } : {}),
     ...(robloxBestPrice.price == null && utility?.bestPrice != null ? { bestPriceProvider: "routility" } : {}),
@@ -245,16 +243,18 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
 
   const items = Object.fromEntries(await Promise.all([...targetsByKey].map(async ([key, item], index) => {
     const page = 1;
-    const [stats, sales, resale, changes, evidence] = await Promise.all([
+    const [stats, profile, sales, resale, changes, evidence] = await Promise.all([
       marketStats[index],
+      getItemProfile(item, marketStats[index]),
       history(item, { series: "rolimons_sales", page, limit: 3 }),
       history(item, { series: "roblox_resale", page, limit: 7 }),
       history(item, { series: "rolimons_value_changes", page, limit: 1 }),
       proofLimit ? tradeProofs(reviewed, item, { page, limit: proofLimit }, readLiveProofs, proofOptions) : null,
     ]);
     return [key, {
-      ...itemSnapshot(stats, resale, ref),
-      robloxResellerDepth: stats.robloxResellerDepth,
+      ...itemSnapshot(stats, profile, ref),
+      profile,
+      robloxResellerDepth: profile.robloxResellerDepth,
       sales: marketSample(sales, ref),
       robloxResale: marketSample(resale, ref),
       valueChanges: marketSample(changes, ref),

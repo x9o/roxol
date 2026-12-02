@@ -65,22 +65,23 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [x] Retrieve publicly available owners of specified Limited assets and mapped face bundles with paginated RoUtility copy records and visibility counts.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
-- [ ] Expose a shared item profile that combines market data and calculated statistics for both skills.
+- [x] Expose the first shared item profile as an MCP tool for both skills.
 
 ## 3. Build the shared item-assessment system
 
 ### Deterministic analytics
 
-- [ ] Consolidate the calculations into a shared Roxol module and expose them through the shared item profile.
+- [x] Expose the first shared item profile through `get_item_profile` and `get_trade_context`. Reuse market-history calculations and include separate provider valuations, common RAP, and source, timestamp, and coverage metadata.
 - [x] Retrieve current Value, RAP, provider-specific valuations, demand ratings, recent market activity, and projection flags.
 - [x] Retrieve reseller depth and calculate 7- and 30-day resale volumes and historical Value and RAP changes in existing tools.
 - [x] Calculate historical OP distributions and sample counts in the standalone overpay analysis.
-- [ ] Integrate provider valuation discrepancies, typical OP, OP distribution, and comparable trade frequency into the shared profile.
-- [ ] Include sales frequency, green sales percentage, and reseller depth in the shared profile. Existing market tools already return these measures.
+- [ ] Add deterministic comparisons of provider valuation discrepancies to the shared analytics.
+- [ ] Expand trade-context benchmarks with comparable trade frequency and historical OP distributions. Keep basket-level comparisons in trade context.
+- [x] Include 7- and 30-day sales frequency, green sales percentages, Rolimon's Value and RAP changes, and reseller depth in the shared profile.
 - [ ] Include total, circulating, and available supply where supported. RoUtility copy counts are already available.
 - [ ] Calculate momentum, changes in selling performance, volatility, and historical drops.
 - [x] Match active or disputed stolen-item reports by exact UAID in `get_trade_context`. Show ownership observations as context for corroborating reports.
-- [ ] Incorporate the existing copy risk signals into the shared profile.
+- [x] Keep the existing exact-UAID risk signals on individual copies in trade context and copy history.
 
 ### Shared skill instructions
 
@@ -93,9 +94,9 @@ Use qualitative judgment without an arbitrary weighted score. The shared system 
 
 ## 4. Update the inbound skill
 
-The inbound skill is usable today through the existing MCP tools. This section is complete once the skill uses the [shared analytics and item profile](#3-build-the-shared-item-assessment-system) and the integrated workflow has been verified.
+The inbound skill uses the first [shared item profile](#3-build-the-shared-item-assessment-system). This section remains open for integration and verification as the remaining analytics become available.
 
-### Implemented with existing MCP tools
+### Implemented
 
 - [x] Start with one trade-context call for both baskets and request ownership history when copy identifiers are available.
 - [x] Lead with W, L, or Fair. Reserve Fair for genuinely balanced trades and report net fee-adjusted OP or lowball, decisive reasoning, and supporting proofs.
@@ -104,11 +105,12 @@ The inbound skill is usable today through the existing MCP tools. This section i
 - [x] Apply the shared assessment guide and incorporate reseller depth, comparable overpay, community discussion, market history summaries, and exact-UAID screening. Include the guide in the installable ZIP.
 - [x] Compare Rolimon's and RoUtility totals on separate bases. Let current or trade-date evidence guide the verdict when the totals disagree, and keep proof comparisons on a matching basis.
 - [x] Remove confidence ratings from the output.
+- [x] Use the shared profile for provider valuations, RAP, liquidity, and price changes. Use trade context for basket-level overpay and proofs, and check risk on each identified copy. Update the installable ZIP.
+- [x] Verify the first profile integration on the historical, provider-disagreement, and copy-risk cases.
 
 ### Remaining integration
 
-- [ ] Once the shared item profile is available, use it for provider valuations, liquidity and downside metrics, comparable overpay, and copy risk. Keep trade-specific context for both baskets and their proofs.
-- [ ] Verify the integrated inbound workflow on the existing historical, provider-disagreement, and copy-risk cases. Check that verdicts and evidence coverage remain correct when the metrics come from the shared profile.
+- [ ] Integrate the remaining shared analytics as they become available and verify their effects on the inbound workflow.
 
 ## 5. Create the outbound skill
 
@@ -128,6 +130,7 @@ The inbound skill is usable today through the existing MCP tools. This section i
 - [x] Test standalone discussion lookup, filters, and configured ChatGPT endpoint access with MCP fixtures.
 - [x] Test deeper discussion pagination, conversation grouping and ranking, reply and neighbor context, coverage counts, and unavailable history.
 - [x] Test inbound interpretation of community sentiment, trading terminology, and item references with mock conversations and partial channel coverage.
+- [x] Test profile calculations and coverage with MCP fixtures. Rerun the historical, provider-disagreement, and exact-UAID scenarios with the packaged inbound skill.
 - [ ] Verify both skills use the shared item profile and apply the same assessment guide.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.

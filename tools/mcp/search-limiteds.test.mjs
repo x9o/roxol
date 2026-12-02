@@ -59,6 +59,7 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
     }
     const resaleId = url.pathname.match(/00000000-0000-0000-0000-00000000000(\d)\/resale-data$/)?.[1];
     if (resaleId) {
+      if (resaleId === "8") return Response.json({ volumeDataPoints: [{ date: dayAt(2), value: 0 }] });
       const active = resaleId !== "5";
       // One volume-only day must still contribute to the ranking.
       return Response.json({
@@ -246,6 +247,26 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
   assert.equal(month.rapChange.percent, -100 / 6);
   assert.equal(week.salesFrequency.copiesPerDay, 8 / 7);
   assert.equal(month.salesFrequency.copiesPerDay, 10 / 30);
+  const profile = async (id) => {
+    const result = await client.callTool({ name: "get_item_profile", arguments: { id } });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+  const hatProfile = await profile("1");
+  for (const [index, { days, valueChange, rapChange, salesFrequency, greenSales }] of hatProfile.windows.entries()) {
+    const expected = first.summary.windows[index];
+    assert.equal(days, expected.days);
+    assert.equal(valueChange.difference, expected.valueChange.difference);
+    assert.equal(valueChange.source, expected.valueChange.source);
+    assert.equal(rapChange.difference, expected.rapChange.difference);
+    assert.deepEqual(salesFrequency, expected.salesFrequency);
+    assert.equal(greenSales.percent, expected.greenSales.percent);
+    assert.equal(greenSales.windowCovered, true);
+    for (const metric of [valueChange, rapChange, salesFrequency, greenSales]) {
+      assert.ok(metric.source.startsWith("https://"));
+      assert.ok(Date.parse(metric.checkedAt) > 0);
+    }
+  }
 
   const missingBaseline = await history("5", "rolimons_value_changes");
   assert.equal(missingBaseline.summary.windows[1].valueChange.difference, null);
@@ -260,5 +281,12 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
     assert.equal(greenSales.comparableSales, 2);
     assert.equal(greenSales.greenCount, 1);
     assert.equal(greenSales.percent, 50);
+  }
+  const partialProfile = await profile("4");
+  assert.equal(partialProfile.windows[0].greenSales.windowCovered, false);
+  assert.equal(partialProfile.windows[0].greenSales.comparableSales, 2);
+  for (const { salesFrequency } of (await profile("8")).windows) {
+    assert.equal(salesFrequency.status, "ok");
+    assert.equal(salesFrequency.copiesPerDay, 0);
   }
 });
