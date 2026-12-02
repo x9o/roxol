@@ -764,10 +764,18 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(direction, null);
   assert.equal(screenshot.status, "indexed");
   assert.equal(screenshot.tradeId, "777001");
-  assert.deepEqual(parsed.comparableProofs, { total: 2, evidenceCount: 2, conflictingGroups: 0, records: [
-    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }] },
-    { representative: { postId, attachment }, evidence: [{ postId, attachment }], tradeId: "777001" },
+  const { overpayStats: parsedStats, ...parsedGroups } = parsed.comparableProofs;
+  assert.deepEqual(parsedGroups, { total: 2, evidenceCount: 2, conflictingGroups: 0, records: [
+    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }],
+      overpay: null, reason: "unknown_robux_or_fee" },
+    { representative: { postId, attachment }, evidence: [{ postId, attachment }], tradeId: "777001", overpay: 24050 },
   ] });
+  assert.ok(Date.parse(parsedStats.priceAsOf) > 0);
+  assert.deepEqual(parsedStats, {
+    priceBasis: "current_rolimons_value_or_rap", perspective: "side_giving_lookup_item_after_robux_fee",
+    priceAsOf: parsedStats.priceAsOf, sampleSize: 1, unpricedCount: 1,
+    median: 24050, range: [24050, 24050], lowballCount: 0, lowballFrequency: 0,
+  });
   assert.equal(screenshot.priceBasis, "screenshot");
   assert.equal(screenshot.baskets[0][0].quantity, 2);
   assert.deepEqual(screenshot.baskets[1].map(({ kind, id }) => [kind, id]), [["bundle", "12345"], ["asset", "10"]]);
@@ -808,29 +816,50 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await writeFile(repostFile, JSON.stringify({ ...saved, postId: newerId, attachment: partialAttachment,
     evidenceSha256: "a".repeat(64) }));
   await writeFile(separateFile, JSON.stringify({ ...saved, postId: newerId, attachment: unavailableAttachment,
-    tradeId: undefined, evidenceSha256: "b".repeat(64) }));
+    tradeId: undefined, evidenceSha256: "b".repeat(64),
+    payments: [{ amount: 25000, basis: "offered" }, saved.payments[1]] }));
   const reposted = await createScreenshotIndex(screenshotOptions);
   const groupedPage = (page) => tradeProofs(proofs, { kind: "asset", id: assetId },
     { page, limit: 1, includeComparableProofs: true }, readLiveProofs, { readAliases, screenshots: reposted });
   const [firstGroupPage, secondGroupPage] = await Promise.all([groupedPage(1), groupedPage(2)]);
   assert.deepEqual(firstGroupPage.records.map(({ postId }) => postId), [newerId]);
-  assert.deepEqual(firstGroupPage.comparableProofs, { total: 3, evidenceCount: 5, conflictingGroups: 0, records: [
+  const { overpayStats: firstStats, ...firstGroups } = firstGroupPage.comparableProofs;
+  assert.deepEqual(firstGroups, { total: 3, evidenceCount: 5, conflictingGroups: 0, records: [
     { representative: { postId: newerId, attachment: partialAttachment }, tradeId: "777001", evidence: [
       { postId: newerId, attachment: partialAttachment },
       { postId, attachment: legacyAttachment },
       { postId, attachment },
-    ] },
+    ], overpay: 24050 },
     { representative: { postId: newerId, attachment: unavailableAttachment },
-      evidence: [{ postId: newerId, attachment: unavailableAttachment }] },
+      evidence: [{ postId: newerId, attachment: unavailableAttachment }], overpay: -930 },
   ] });
   assert.deepEqual(secondGroupPage.comparableProofs.records, [
-    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }] },
+    { representative: { postId, reviewed: true }, evidence: [{ postId, reviewed: true }],
+      overpay: null, reason: "unknown_robux_or_fee" },
   ]);
+  assert.deepEqual(firstStats, { ...parsedStats, sampleSize: 2, median: 11560, range: [-930, 24050],
+    lowballCount: 1, lowballFrequency: 0.5 });
+  assert.deepEqual(secondGroupPage.comparableProofs.overpayStats, firstStats);
   const contradictory = { ...storedScreenshot, tradeId: "777002" };
-  assert.deepEqual(comparableProofGroups([{ postId }], new Set([postId]), [`asset:${assetId}`],
-    { forPost: () => [storedScreenshot, contradictory] }), {
+  const { overpayStats: emptyStats, ...contradictoryGroups } = await comparableProofGroups(
+    [{ postId }], new Set([postId]), [`asset:${assetId}`], { forPost: () => [storedScreenshot, contradictory] });
+  assert.deepEqual(contradictoryGroups, {
     total: 0, evidenceCount: 2, conflictingGroups: 1, records: [],
   });
+  assert.deepEqual(emptyStats, { ...parsedStats, sampleSize: 0, unpricedCount: 0,
+    median: null, range: null, lowballFrequency: null });
+  const even = { ...storedScreenshot, tradeId: undefined, evidenceSha256: "c".repeat(64),
+    afterFees: proofRobux(storedScreenshot.baskets, [{ amount: 24070, basis: "offered" }, saved.payments[1]]) };
+  const changedAmount = { ...even, tradeId: storedScreenshot.tradeId };
+  const statsFor = async (images) => (await comparableProofGroups([{ postId }], new Set([postId]),
+    ["bundle:12345"], { forPost: () => images })).overpayStats;
+  const evenSample = await comparableProofGroups([{ postId }], new Set([postId]), [`asset:${assetId}`],
+    { forPost: () => [storedScreenshot, even] });
+  assert.deepEqual(evenSample.overpayStats, { ...parsedStats, sampleSize: 2, unpricedCount: 0,
+    median: 12025, range: [0, 24050] });
+  assert.deepEqual(await statsFor([storedScreenshot]), { ...parsedStats, unpricedCount: 0,
+    median: -24086, range: [-24086, -24086], lowballCount: 1, lowballFrequency: 1 });
+  assert.deepEqual(await statsFor([storedScreenshot, changedAmount]), { ...emptyStats, unpricedCount: 1 });
 
   const context = await call("get_trade_context", {
     give: { items: ["SKOTN", { query: "Silver King of the Night", uaid }], robux: 100 },

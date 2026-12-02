@@ -1,10 +1,10 @@
 import targets from "../../extension/shared/market_targets.js";
 import overpay from "../../extension/shared/item-overpay.js";
 import { shapeFor, validBasket } from "../overpay/stats.mjs";
-import { groupProofEvidence, proofRobux } from "./proofs.mjs";
+import { currentBasketValue, currentProofOverpay, groupProofEvidence, proofRobux } from "./proofs.mjs";
 
 const { keyOf } = targets;
-const { currentPrice, distribution, recentDays } = overpay;
+const { distribution, recentDays } = overpay;
 
 function basketKey(basket) {
   const quantities = new Map();
@@ -25,16 +25,6 @@ function orient(baskets, offered, offeredKeys) {
     return shape && shape === shapeFor(baskets, proofSide) && offeredKeys[index] === keys[proofSide];
   }));
   return matchingSides.length === 1 ? { side: matchingSides[0], match: "same_focal_item_and_shape" } : null;
-}
-
-function basketValue(basket, feed) {
-  let total = 0;
-  for (const { id, kind, quantity } of basket) {
-    const price = currentPrice(feed, id, kind);
-    if (!price) return null;
-    total += price.value * quantity;
-  }
-  return Number.isSafeInteger(total) ? total : null;
 }
 
 export function comparableOverpay({ given, received, proofRecords, feed, tradeId, now = Date.now() }) {
@@ -78,17 +68,11 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
         continue;
       }
       const { side, match } = comparable;
-      const [give, receive] = [side, 1 - side].map((index) => basketValue(proof.baskets[index], feed));
-      const robux = proof.afterFees?.netRobux?.[side];
-      let reason = give == null || receive == null ? "missing_market_price" :
-        robux == null ? "unknown_robux_or_fee" : null;
-      const net = reason ? null : receive - give + robux;
-      if (!reason && !Number.isSafeInteger(net)) reason = "invalid_overpay";
       candidates.push({
         keys: hashes,
         evidence: { postId, ...(proof.attachment ? { attachment: proof.attachment } : {}), match, at,
           dateBasis: reviewedDate ? "reported_completion" : "discord_post",
-          overpay: reason ? null : net, ...(reason ? { reason } : {}) },
+          ...currentProofOverpay(proof, side, feed) },
       });
     }
   }
@@ -102,7 +86,7 @@ export function comparableOverpay({ given, received, proofRecords, feed, tradeId
   }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.postId.localeCompare(b.postId));
   const values = samples.flatMap(({ overpay }) => overpay == null ? [] : [overpay]);
   diagnostics.pricingFailures = samples.length - values.length;
-  const prices = offered.map((basket) => basketValue(basket, feed));
+  const prices = offered.map((basket) => currentBasketValue(basket, feed));
   const payments = [given, received].map(({ robux }) => ({ amount: robux, basis: "offered" }));
   const proposed = proofRobux(offered, payments, prices.map((value) => ({ value }))).netValue[0];
   return {

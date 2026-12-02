@@ -87,6 +87,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     proofLinkInstructions + " " +
     "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +
     "Use comparableProofs.records to count each known trade once. Groups link reviewed proofs and indexed screenshots by shared image hash or Roblox trade ID and appear on the page containing their representative post. Total, evidenceCount, and conflictingGroups describe the full matched set. The top-level records retain the original posts. " +
+    "comparableProofs.overpayStats summarizes signed OP for the full matched set before pagination. OP is received minus given from the side giving the searched item, using current Rolimon's Value or RAP and fee-adjusted Robux. Lowball frequency is the fraction of priced trades below zero. Missing or conflicting amounts are unpriced. " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
     "Prioritise recency, trade direction and the current Value cycle over sample size. " +
     "Do not demand unnecessarily large samples or treat limited historical coverage as an analysis blocker when sufficient relevant evidence is available.",

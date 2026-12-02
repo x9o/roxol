@@ -393,7 +393,7 @@ export async function tradeProofs(proofs, item, { page, limit, readScreenshots, 
     return { ...record, discordUrl: `${proofOrigin.url}/${record.postId}`, ...(evidence.length ? { screenshots: evidence } : {}),
       ...(readScreenshots && unprocessed ? { moreScreenshots: true } : {}) };
   }));
-  const comparables = includeComparableProofs ? comparableProofGroups(records,
+  const comparables = includeComparableProofs ? await comparableProofGroups(records,
     new Set(pagination.records.map(({ postId }) => postId)), keys, screenshots) : null;
   return { ...result, ...pagination, ...(comparables ? { comparableProofs: comparables } : {}),
     proofOrigin, discord: provider, ...(provider.partial ? { partial: true } : {}) };

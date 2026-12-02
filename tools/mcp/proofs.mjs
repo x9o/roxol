@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import targets from "../../extension/shared/market_targets.js";
 import market from "../../extension/background/public-market.js";
+import overpay from "../../extension/shared/item-overpay.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { shapeFor, validBasket } from "../overpay/stats.mjs";
 
@@ -219,25 +220,48 @@ export function groupProofEvidence(candidates) {
   return [...groups].map(({ evidence }) => evidence);
 }
 
-export function comparableProofGroups(posts, pagePostIds, itemKeys, screenshots) {
+export function currentBasketValue(basket, feed) {
+  let total = 0;
+  for (const { id, kind, quantity } of basket) {
+    const price = overpay.currentPrice(feed, id, kind);
+    if (!price) return null;
+    total += price.value * quantity;
+  }
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+export function currentProofOverpay(proof, side, feed) {
+  const give = currentBasketValue(proof.baskets[side], feed);
+  const receive = currentBasketValue(proof.baskets[1 - side], feed);
+  const robux = proof.afterFees?.netRobux?.[side];
+  if (give == null || receive == null) return { overpay: null, reason: "missing_market_price" };
+  if (robux == null) return { overpay: null, reason: "unknown_robux_or_fee" };
+  const net = receive - give + robux;
+  return Number.isSafeInteger(net) ? { overpay: net } : { overpay: null, reason: "invalid_overpay" };
+}
+
+export async function comparableProofGroups(posts, pagePostIds, itemKeys, screenshots) {
   const candidates = [];
   for (const post of posts) {
     const review = post.reviewed ?? (post.baskets ? post : null);
     const images = screenshots?.forPost(post.postId) ?? [];
     for (const proof of [...(review ? [review] : []), ...images.filter(({ status }) => status === "indexed")]) {
       const { baskets, tradeId, evidenceSha256 } = proof;
-      if (baskets?.length !== 2 || !baskets.every(validBasket) ||
-          !baskets.some((basket) => basket.some((item) => itemKeys.includes(targets.keyOf(item))))) continue;
+      if (baskets?.length !== 2 || !baskets.every(validBasket)) continue;
+      const matchingSides = [0, 1].filter((side) => baskets[side].some((item) => itemKeys.includes(targets.keyOf(item))));
+      if (!matchingSides.length) continue;
       const hashes = (Array.isArray(evidenceSha256) ? evidenceSha256 : [evidenceSha256]).filter(Boolean);
       const keys = hashes.map((hash) => `image:${hash.toLowerCase()}`);
       if (tradeId) keys.push(`trade:${tradeId}`);
       const reference = { postId: post.postId, ...(proof === review ? { reviewed: true } : { attachment: proof.attachment }) };
-      candidates.push({ keys, evidence: { order: candidates.length, reference, tradeId } });
+      candidates.push({ keys, evidence: { order: candidates.length, reference, tradeId, proof,
+        side: matchingSides.length === 1 ? matchingSides[0] : null } });
     }
   }
 
   const records = [];
   let conflictingGroups = 0;
+  const feed = candidates.some(({ evidence }) => evidence.side !== null) ? await market.readItemFeed() : null;
   for (const group of groupProofEvidence(candidates)) {
     const ids = new Set(group.map(({ tradeId }) => tradeId).filter(Boolean));
     if (ids.size > 1) {
@@ -247,9 +271,24 @@ export function comparableProofGroups(posts, pagePostIds, itemKeys, screenshots)
     const ordered = group.toSorted((a, b) => a.order - b.order);
     const evidence = ordered.map(({ reference }) => reference);
     const [tradeId] = ids;
-    records.push({ order: ordered[0].order, representative: evidence[0], evidence, ...(tradeId ? { tradeId } : {}) });
+    const prices = ordered.map(({ proof, side }) => side === null ? { overpay: null, reason: "item_on_both_sides" } :
+      currentProofOverpay(proof, side, feed));
+    const priced = prices.filter(({ overpay }) => overpay !== null);
+    const price = priced.some(({ overpay }) => overpay !== priced[0].overpay)
+      ? { overpay: null, reason: "conflicting_proof_amounts" } : priced[0] ?? prices[0];
+    records.push({ order: ordered[0].order, representative: evidence[0], evidence, ...(tradeId ? { tradeId } : {}), ...price });
   }
+  const values = records.flatMap(({ overpay }) => overpay === null ? [] : [overpay]).sort((a, b) => a - b);
+  const lowballCount = values.filter((value) => value < 0).length;
   return { total: records.length, evidenceCount: candidates.length, conflictingGroups,
+    overpayStats: {
+      priceBasis: "current_rolimons_value_or_rap", perspective: "side_giving_lookup_item_after_robux_fee",
+      priceAsOf: feed?.size ? new Date(feed.values().next().value.checkedAt).toISOString() : null,
+      sampleSize: values.length, unpricedCount: records.length - values.length,
+      median: values.length ? overpay.percentile(values, 0.5) : null,
+      range: values.length ? [values[0], values.at(-1)] : null,
+      lowballCount, lowballFrequency: values.length ? lowballCount / values.length : null,
+    },
     records: records.sort((a, b) => a.order - b.order).flatMap(({ order, ...group }) =>
       pagePostIds.has(group.representative.postId) ? [group] : []) };
 }
