@@ -115,6 +115,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
   - [x] Evaluate RAP-only downgrades using trade-side evidence for swap demand and Marketplace sales for resale liquidity and RAP reliability. Keep nominal premiums distinct from evidence that the terms compensate for a downgrade.
 - [x] Limit follow-up calls to material uncertainties and disclose gaps that could affect the verdict.
 - [x] Apply the shared assessment guide and incorporate reseller depth, comparable overpay, community discussion, market history summaries, and exact-UAID screening. Include the guide in the installable ZIP.
+- [x] Require direct proof-image review in both trading skills before a proof supports a verdict, ranking, or overpay benchmark. Refresh both installable ZIPs.
 - [x] Compare Rolimon's and RoUtility totals on separate bases. Let current or trade-date evidence guide the verdict when the totals disagree, and keep proof comparisons on a matching basis.
   - [x] Require a common historical price basis for numeric proof comparisons and use qualitative comparisons when comparable prices cannot be recovered.
 - [x] Require historical verdicts to use sales established as preceding completion and liquidity counts from eligible completed days.
