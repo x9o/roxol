@@ -39,7 +39,7 @@ export const itemDiscussionInput = z.strictObject({
     .describe("Search only this active Discord community. Omit to search all active communities."),
   channel: z.enum([...new Set(activeChannelSources.map(({ channel }) => channel))]).optional()
     .describe("Search only this active Discord channel. Omit to search all active channels in scope."),
-  limit: z.number().int().min(1).max(20).default(10).describe("Maximum distinct conversations to return."),
+  limit: z.number().int().min(1).max(40).default(10).describe("Maximum distinct conversations to return."),
 }).refine(({ query, keyword }) => Boolean(query || keyword), "Provide an item query or a keyword.")
   .refine(({ community, channel }) =>
   activeChannelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),

@@ -134,6 +134,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
         assert.equal(url.pathname, `/api/v9/guilds/${guildId}/messages/search`);
         assert.equal(init.headers.Authorization, proofToken);
         assert.equal(init.redirect, "error");
+        if (term === "fixture quota") {
+          const messages = Array.from({ length: 41 }, (_, index) => [{
+            id: String(1462000000000000000n + BigInt(index)), channel_id, hit: true, content: "Discussing the fixture quota.",
+            timestamp: new Date((now - 3600 - index * 120) * 1000).toISOString(),
+          }]);
+          return Response.json({ total_results: messages.length, messages: messages.slice(offset, offset + 25) });
+        }
         assert.equal(offset, 0);
         if (term === "OP" || term === "floor + ask") {
           const contents = term === "OP" ? ["BIA went for 2k (op).", "Shop prices only.", "SKOTN got OP."] :
@@ -842,6 +849,14 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   const phrase = await call(itemDiscussionTool, { ...keywordScope, keyword: "floor + ask" });
   assert.deepEqual(Object.values(phrase.posts).map(({ content }) => content), ["The FLOOR + ASK changed."]);
   assert.equal((await client.callTool({ name: itemDiscussionTool, arguments: keywordScope })).isError, true);
+  const largeDiscussion = await call(itemDiscussionTool, { ...keywordScope, keyword: "fixture quota", limit: 40 });
+  assert.equal(largeDiscussion.conversations.length, 40);
+  assert.equal(largeDiscussion.coverage.conversationCount, 40);
+  assert.equal(largeDiscussion.items[0].hasMore, true);
+  assert.equal(largeDiscussion.partial, false);
+  assert.equal((await client.callTool({
+    name: itemDiscussionTool, arguments: { ...keywordScope, keyword: "fixture quota", limit: 41 },
+  })).isError, true);
   const widenedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, days: 30 });
   assert.deepEqual(widenedDiscussion.items[0].postIds, [discussionId, aliasDiscussionId, oldDiscussionId]);
   const limitedDiscussion = await call(itemDiscussionTool, { ...itemDiscussionQuery, limit: 1 });
