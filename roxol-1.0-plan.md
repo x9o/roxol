@@ -65,6 +65,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Look up public Limited inventories by Roblox user ID or exact username, including usernames read from trade screenshots.
 - [x] Retrieve publicly available owners of specified Limited assets and mapped face bundles with paginated RoUtility copy records and visibility counts.
 - [ ] Compare inventories and calculate valid item combinations within Roblox trade constraints for manual review.
+  - [x] Build item-only candidates from two supplied inventories and one consistent price basis, with one requested copy and up to four offered copies. Exclude reported holds and flag unknown holds, inconsistent UAIDs, missing prices, and truncated searches.
+  - [ ] Support requested baskets with adds and offers that include Robux.
 - [x] Expose the first shared item profile as an MCP tool for both skills.
 
 ## 3. Build the shared item-assessment system
@@ -128,10 +130,17 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 
 ## 5. Create the outbound skill
 
-- [ ] Use supplied inventory, trade ads, and compatible combinations to identify potential exchanges.
-- [ ] Compare candidates using the same shared item profile and assessment guide as the inbound skill.
-- [ ] Account for inventory availability, trade holds, counterparty preferences, item quality, and UAID risks.
-- [ ] Present candidate exchanges for manual review. Keep trade submission and Roblox session cookies outside the skill.
+1. Generate candidate offers.
+   - [x] Add `build_outbound_candidates` for item-only offers with one requested copy, an optional target asset, and a bounded overpay range.
+   - [ ] Support requested baskets with adds and Robux terms.
+2. Find counterparties and inventory matches.
+   - [ ] Support a named counterparty and target-first discovery using public owner lists, inventories, and trade ads.
+   - [ ] Use advertised preferences and inventory coverage to prioritize counterparties.
+3. Rank and present candidates.
+   - [ ] Evaluate shortlisted offers using the same item profile and assessment guide as the inbound skill. Check availability, item quality, and UAID risk.
+   - [ ] Present partner-and-offer pairs for manual review. Keep trade submission and Roblox session cookies outside the skill.
+4. Package and verify the outbound skill.
+   - [ ] Replay named-partner and target-first scenarios with the packaged instructions.
 
 ## 6. Test and optimize
 

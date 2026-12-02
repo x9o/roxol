@@ -13,6 +13,7 @@ import { createCommunityDiscussionClient } from "./community-discussions.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { createRoxolServer } from "./server.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
+import { tradeContextInput } from "./trade-context.mjs";
 
 test("MCP discovers tools and returns source data, cache hits, and proof coverage", async (t) => {
   const assetId = "439945661";
@@ -498,7 +499,9 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 15);
+  const outboundTool = "build_outbound_candidates";
+  assert.equal(tools.length, 16);
+  assert.ok(tools.some(({ name }) => name === outboundTool));
   assert.ok(tools.some(({ name }) => name === "get_item_owners"));
   assert.ok(tools.some(({ name }) => name === "search_trade_ads"));
   assert.ok(tools.some(({ name }) => name === "get_item_profile"));
@@ -652,6 +655,46 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   for (const args of [{}, { userId: "1", username: "FixtureTrader" }]) {
     assert.equal((await client.callTool({ name: "get_player_inventory", arguments: args })).isError, true);
   }
+
+  const outboundInput = {
+    myAssets: [...firstInventoryPage.assets, ...secondInventoryPage.assets,
+      { assetId: "26", copies: [{ uaid: "602" }] }],
+    partnerAssets: [
+      { assetId: "27", copies: [{ uaid: "700", holdStatus: "on_hold" }, { uaid: "701" }] },
+      { assetId: "28", copies: [{ uaid: "702", holdStatus: "no_reported_hold" }] },
+      { assetId: "29", copies: [{ uaid: "601" }] },
+    ],
+    pricesByAssetId: { 9: 30, 25: 80, 26: 30, 27: 100, 28: 78 },
+    maxOverpay: 12,
+  };
+  const shortlist = await call(outboundTool, outboundInput);
+  assert.deepEqual(shortlist.candidates.map(({ give, receive, overpay, unknownHoldUaids }) => ({
+    give: give.items.map(({ uaid }) => uaid), receive: receive.items[0].uaid, overpay, unknownHoldUaids,
+  })), [
+    { give: ["501"], receive: "702", overpay: 2, unknownHoldUaids: [] },
+    { give: ["602", "501"], receive: "701", overpay: 10, unknownHoldUaids: ["602", "701"] },
+  ]);
+  assert.deepEqual(shortlist.inconsistentUaids, ["601"]);
+  assert.equal(shortlist.searchTruncated, false);
+  for (const { give, receive } of shortlist.candidates) tradeContextInput.parse({ give, receive });
+  const { pricesByAssetId: prices } = outboundInput;
+  const remainingPrices = { ...prices };
+  delete remainingPrices[26];
+  const unpricedShortlist = await call(outboundTool, { ...outboundInput, pricesByAssetId: remainingPrices, targetAssetId: "27" });
+  assert.deepEqual(unpricedShortlist.candidates, []);
+  assert.deepEqual(unpricedShortlist.unpricedAssetIds, ["26"]);
+  const copies = Array.from({ length: 5 }, (_, index) => ({ uaid: String(801 + index), holdStatus: "no_reported_hold" }));
+  const multiCopy = await call(outboundTool, { ...outboundInput, myAssets: [{ assetId: "25", copies }],
+    targetAssetId: "27", pricesByAssetId: { 25: 25, 27: 100 } });
+  assert.deepEqual(multiCopy.candidates.map(({ give }) => give.items.map(({ uaid }) => uaid)), [["801", "802", "803", "804"]]);
+  assert.equal((await client.callTool({ name: outboundTool, arguments: { ...outboundInput, minOverpay: 13 } })).isError, true);
+
+  const largeInventory = Array.from({ length: 45 }, (_, index) => ({ assetId: String(100 + index),
+    copies: [{ uaid: String(1000 + index), holdStatus: "no_reported_hold" }] }));
+  const truncated = await call(outboundTool, { ...outboundInput, myAssets: largeInventory, targetAssetId: "27", limit: 2,
+    pricesByAssetId: { ...Object.fromEntries(largeInventory.map(({ assetId }) => [assetId, 25])), 27: 100 } });
+  assert.equal(truncated.searchTruncated, true);
+  assert.equal(truncated.candidates.length, 2);
 
   const discussionQuery = { items: [{ name: biaName, acronym: "BIA" }, { name: "Antlers", aliases: ["Black Antlers"] }], limit: 1 };
   const discussion = await call("search_community_discussions", discussionQuery);
