@@ -137,10 +137,12 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
    - [x] Add `find_outbound_partners` for exact partner lookup and target-first discovery using public owner lists, inventories, and recent ads from both trade-ad providers.
    - [x] Prioritize observed copies and explicit ad requests covered by the user's inventory. Expose lookup limits, inventory status, and source coverage.
 3. Rank and present candidates.
-   - [ ] Evaluate shortlisted offers using the same item profile and assessment guide as the inbound skill. Check availability, item quality, and UAID risk.
-   - [ ] Present partner-and-offer pairs for manual review. Keep trade submission and Roblox session cookies outside the skill.
+   - [x] Evaluate shortlisted offers using the same item profile and assessment guide as the inbound skill. Check exact-copy availability, advertised preferences against the proposed basket, item quality, and UAID risk.
+   - [x] Present ranked partner-and-offer pairs for manual review. Keep trade submission and Roblox session cookies outside the skill.
 4. Package and verify the outbound skill.
-   - [ ] Replay named-partner and target-first scenarios with the packaged instructions.
+   - [x] Package the outbound skill with the shared assessment references.
+   - [x] Replay packaged ranking with mock named-partner and target-first shortlists.
+   - [ ] Replay both workflows from partner discovery through ranking with the configured connector.
 
 ## 6. Test and optimize
 
@@ -154,7 +156,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Test deeper discussion pagination, conversation grouping and ranking, reply and neighbor context, coverage counts, and unavailable history.
 - [x] Test inbound interpretation of community sentiment, trading terminology, and item references with mock conversations and partial channel coverage.
 - [x] Test profile calculations and coverage with MCP fixtures. Rerun the historical, provider-disagreement, and exact-UAID scenarios with the packaged inbound skill.
-- [ ] Verify both skills use the shared item profile and apply the same assessment guide.
+- [x] Verify both skills use the shared item profile and apply the same assessment guide.
 - [x] Batch item metadata and share cached market and reseller requests while retrieving independent trade data concurrently.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
