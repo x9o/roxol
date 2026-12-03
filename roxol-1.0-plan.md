@@ -66,6 +66,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Give inbound break-even thresholds and supported counters, resolve conflicting evidence by trading goal, and rank outbound offers with specific checks and supported OP limits. Make direct screenshot reading the primary proof method and use unreadable-proof captions only as attributed trader reports. Refresh both installable skill packages.
 - [x] Evaluate inbound trades on the terms shown or stated, treat omitted Robux as zero, and remove the missing-Robux threshold workflow. Refresh both installable skill packages.
 - [x] Reuse bundled trade and community evidence, choose follow-up tools by the question that could change the decision, and stop when the verdict or offer is stable. Refresh both installable skill packages.
+- [x] Quote Rolimon’s demand ratings verbatim in inbound verdicts and use direct wording for attributed community demand. Refresh the inbound skill ZIP.
 - [x] Support up to 40 conversations per standalone discussion search while keeping the default at 10.
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
   - [x] Search multiple Discord pages, group matches by exchange, and prefer conversations about offers, time spent moving an item, and declined deals.
