@@ -18,6 +18,12 @@ Use this procedure when a comparable benchmark could change the verdict. For rou
 - Treat recurring recent interest from independent traders as emerging demand when the reports describe specific conduct, such as improved offers or quicker exits. Look for corroboration in completed deals, sales, or reseller depth before inferring a likely price move. A single report or repeated discussion of one exchange carries limited weight.
 - Use trade ads to identify advertised preferences such as target items, upgrade or downgrade intent, and acceptable adds. Check freshness and group reposts when judging how widespread a preference is. Keep requested terms, reported offers, and completed deals distinct. For outbound candidates, a matching ad supports compatibility with a stated preference. Acceptance remains unknown.
 
+### Report community sentiment
+
+- Define the question the percentages answer, such as whether traders expect a Value raise. Group identifiable positions into distinct stances that reflect the conversation, including an explicitly neutral or conditional stance when present. Count each trader once across channels. Use their latest clear position if it changed. Exclude off-topic messages, hearsay that conveys no stance, and positions you cannot classify reliably.
+- Divide each stance’s count by the number of distinct traders with classifiable positions. Report rounded percentages and counts in descending order, with the total sample size and discussion date range. Lead with the largest faction’s actual position, even below 50%, or name the tied positions. For example, “A raise was the most common view in the 20-trader sample. 45% (9) expected a raise, 35% (7) expected Value to hold, and 20% (4) expected a drop.” Link representative messages and mention coverage limits that could change the read.
+- Describe the breakdown as a share of the reviewed sample. If a small sample is countable, give the split and make its size clear. If the evidence does not support a reliable count, give the clearest supported read and say why percentages are unavailable.
+
 ## Reconcile signals and assess relative quality
 
 - **Pricing.** Compare assigned Value, RAP, and provider-specific figures using their timestamps and definitions. Explain meaningful disagreements. Give completed evidence more weight for realizable prices when its timing, coverage, and pricing basis fit the question. A low ask is a listing price. Assess it alongside comparable sales and the count of asks below the benchmark.

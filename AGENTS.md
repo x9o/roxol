@@ -18,7 +18,7 @@
 
 ## Answering Roxol community questions
 
-- Lead with the verdict or the clearest read from the chats. Use Discord messages as evidence of community sentiment and expectations, and link representative messages.
+- Lead with the most common view in the Discord sample, or state a tie. Avoid a generic “mixed” verdict. Give the share and count for each distinct stance among traders with an identifiable position, counting each trader once, and link representative messages. State the sample size and any material coverage limits. If positions cannot be counted reliably, give the clearest supported read and say why percentages are unavailable.
 - Attribute community reports naturally. Mention uncertainty once when it could change the verdict or the user’s decision. Skip repeated caveats about official verification.
 
 ## Browser verification and screenshots
