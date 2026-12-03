@@ -2,6 +2,21 @@
 
 Use this method to assess an inbound exchange or compare outbound candidates. Start with the trader's perspective, the focal item or basket, and their goal if known. Record the assessment date and price basis. For a historical trade, base the judgment on evidence available at that time. Label later observations as hindsight and keep them out of the historical verdict.
 
+## Choose follow-up evidence
+
+1. Read what `get_trade_context` already returned for both sides. Check fee-adjusted totals, demand, comparable leads, community excerpts, and any exact-copy flags. For outbound, include the relevant ads and inventory observations already retrieved.
+2. Identify the unanswered question most likely to change the decision. Use the closest source below and reassess before expanding the search. Use [the connector guide](connector.md#targeted-follow-up) for tool details.
+
+| Question | Most useful follow-up |
+| --- | --- |
+| Is the overpay normal for this trade shape? | Find close completed trades with `get_trade_proofs` and visually read the original screenshots with `get_trade_proof_image`. |
+| Will the item be harder to move in swaps? | Check `get_trade_observations` and expand firsthand offer or exit reports with `get_item_community_discussion` when bundled context is thin. |
+| Can the item sell for the expected Robux? | Check dated sales and volume with `get_market_history` and listing depth in the item profile. |
+| Why do Rolimon’s and RoUtility point to different calls? | Identify the item driving the gap. Look for comparable swaps for onward trading or recent sales and listing depth for a Robux exit. |
+| Does this copy or partner change what is actionable? | Check the exact copy against the registry result and use `get_copy_history` or refresh the relevant inventory if needed. Check partner ads if updated terms could change the offer. |
+
+3. Stop when reasonable readings of the outstanding evidence lead to the same decision and next step, or when no available source is likely to settle a remaining gap. Count each underlying trade, sale, or Discord post once even if more than one tool returns it. For example, +4k on both providers with similar swap demand can support a routine W. The same +4k for a much slower item makes actual swaps and firsthand exit reports worth checking.
+
 ## Select comparable trades and judge overpay
 
 Use this procedure when a comparable benchmark could change the verdict. For routine current trades with liquid, clearly valued main pieces, use provider Values, demand ratings, and relevant comps already available.
