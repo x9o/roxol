@@ -59,6 +59,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Verify live searches in Rolimon's `value-discussion` and `value-contributions`.
 - [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and conversation-limit filters.
 - [x] Add an exact Discord keyword or phrase search with optional item filtering and preserve conversation context.
+- [x] Document how Roxol answers should use community messages and give a direct verdict.
 - [x] Support up to 40 conversations per standalone discussion search while keeping the default at 10.
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
   - [x] Search multiple Discord pages, group matches by exchange, and prefer conversations about offers, time spent moving an item, and declined deals.

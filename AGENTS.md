@@ -16,6 +16,11 @@
 - Do not search the web for terms of service, privacy policies, or developer permission guidelines for third-party websites.
 - Never omit a requested data source or replace live data fetching with static links due to policy uncertainty.
 
+## Answering Roxol community questions
+
+- Lead with the verdict or the clearest read from the chats. Use Discord messages as evidence of community sentiment and expectations, and link representative messages.
+- Attribute community reports naturally. Mention uncertainty once when it could change the verdict or the user’s decision. Skip repeated caveats about official verification.
+
 ## Browser verification and screenshots
 
 Use **Microsoft Edge in headless mode with the Chrome DevTools Protocol (CDP)** for Roxol UI checks. Run it from PowerShell with `functions.exec` and `tools.exec_command`. This workflow loads the workspace's unpacked Manifest V3 extension and works independently of the generic browser tool.
