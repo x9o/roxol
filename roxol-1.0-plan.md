@@ -198,8 +198,8 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Port RoValra's 3D item-page renderer and hover try-on with popup switches.
 - [x] Use RoValra's 3D and close icons in Roblox's thumbnail controls.
 - [x] Carry over RoValra's hover timing, item-specific camera, animation cycling, and hold-to-rotate button.
-- [x] Use RoValra's catalog lookup and signed-in asset delivery for hover. Retain a public item lookup when the catalog rejects the signed-out request.
-- [x] Verify item rendering, rotation, hover, and popup switches in Edge.
+- [x] Use RoValra's catalog lookup, signed-in asset delivery, and original loading condition for hover.
+- [x] Verify item rendering, rotation, and popup switches in Edge.
 - [ ] Verify outfit rendering with a signed-in Roblox account and protected avatar meshes.
 
 ## Development order

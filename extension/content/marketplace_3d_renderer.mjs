@@ -83,10 +83,9 @@ async function getScene() {
 
 export const hoverPreview = createHoverPreview({
   auth, getScene, readBaseAvatar,
-  addItem: async (model, { kind, id }) => kind === "bundle"
+  addItem: (model, { kind, id }) => kind === "bundle"
     ? model.outfit.addBundleId(Number(id))
-    : await model.outfit.addAssetId(Number(id), new Authentication()) ||
-      model.outfit.addAssetIdEconomy(Number(id)),
+    : model.outfit.addAssetId(Number(id), new Authentication()),
 });
 
 function loadModel(model, scene) {

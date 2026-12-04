@@ -361,9 +361,7 @@ export function createHoverPreview({ auth, getScene, readBaseAvatar, addItem }) 
             hoverPreviewEnabled &&
             currentHoveredItemElement &&
             currentHoveredItemThumbElement &&
-            // RoAvatar can leave unrelated preload labels pending on a public page.
-            (!currentlyLoadingAssets || !itemHoverOutfitRenderer.currentlyUpdating) &&
-            itemHoverOutfitRenderer.currentRig &&
+            !currentlyLoadingAssets &&
             !currentHoveredItemLoading &&
             currentHoveredItemFrames > HOVER_FRAME_TIME + 1
         ) {
