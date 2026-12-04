@@ -192,6 +192,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Skip the duplicate account lookup on idle notification polls while retaining the 30-second cadence and rechecking new trade IDs and queued alerts.
 - [x] Send an inbound trade embed to a Discord webhook saved in the popup when the notifier detects a new inbound trade. Show Rolimon’s, RoUtility, and RAP gain or loss.
 - [x] Send a sample inbound embed from the test notification button when a webhook URL is entered.
+- [x] Let users save a Grok Bot routine URL and key, grant access to its host, and send new inbound trade baskets to the routine with independent delivery retries.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
 ## Deal watcher

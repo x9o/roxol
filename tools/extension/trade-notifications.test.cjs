@@ -6,9 +6,13 @@ const vm = require("node:vm");
 const test = require("node:test");
 
 const extension = resolve(__dirname, "../../extension");
-const scripts = ["shared/market_targets.js", "shared/trades.js", "background/inbound-webhook.js", "background/trade-notifications.js"]
+const scripts = ["shared/market_targets.js", "shared/trades.js", "background/inbound-webhook.js",
+  "background/grok-bot-webhook.js", "background/trade-notifications.js"]
   .map((file) => readFileSync(resolve(extension, file), "utf8"));
 const webhookUrl = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz";
+const grokBotUrl = "https://routine.example/run";
+const grokBotSettings = { url: grokBotUrl, token: "sample-key" };
+const copyUuid = "16fe4af0-89e4-4529-9983-d82cae4bd545";
 const alarmName = "roxol-trade-notifications";
 const stateKey = "roxolTradeNotificationState";
 const id = (kind, trade, account = "1") => `roxol-trade:${account}:${kind}:${trade}`;
@@ -26,6 +30,9 @@ function fixture() {
   const failures = new Set();
   const detailed = new Set(["11"]);
   let webhookOk = true;
+  let grokBotStatus = 200;
+  let allowedGrokOrigin = true;
+  let offers;
   let accountId = "1";
   let accountAfterLists;
   let alarm;
@@ -45,6 +52,7 @@ function fixture() {
         onChanged: event("settings"),
       },
       runtime: { getURL: (path) => path, onInstalled: event("install"), onStartup: event("startup") },
+      permissions: { contains: async ({ origins }) => allowedGrokOrigin && origins[0] === "https://routine.example/*" },
       alarms: {
         onAlarm: event("alarm"),
         get: async () => alarm,
@@ -77,17 +85,21 @@ function fixture() {
           response: { ok: !failures.has(category), json: async () => ({ data: structuredClone(lists[category]) }) },
         };
       },
-      fetchTrade: async (tradeId) => detailed.has(String(tradeId)) ? [
+      fetchTrade: async (tradeId) => detailed.has(String(tradeId)) ? offers ?? [
         { items: [{ target: { kind: "asset", id: "99" }, rap: 40 }], robux: 0 },
         { items: [], robux: 100 },
       ] : null,
     };
     const RoxolPublicMarket = {
-      readItemFeed: async () => feed,
+      readItemFeed: async () => failures.has("feed") ? null : feed,
       readUtility: async () => ({ status: "ok", items: utility }),
     };
     const fetch = async (url, init) => {
       posts.push({ url, body: JSON.parse(init.body), redirect: init.redirect });
+      if (url === grokBotUrl) {
+        Object.assign(posts.at(-1), { headers: init.headers, credentials: init.credentials });
+        return { status: grokBotStatus };
+      }
       return { ok: webhookOk, status: webhookOk ? 204 : 500 };
     };
     vm.runInNewContext(scripts.join("\n") + "\nRoxolTradeNotifications.start(dependencies)", {
@@ -100,6 +112,9 @@ function fixture() {
     state, lists, requested, accountsRead, notifications, posts, feed, utility, tabs, failures, restart: start,
     failWebhook: () => { webhookOk = false; },
     allowWebhook: () => { webhookOk = true; },
+    grokBotStatus: (value) => { grokBotStatus = value; },
+    grokHostPermission: (value) => { allowedGrokOrigin = value; },
+    offers: (value) => { offers = value; },
     detail: (id) => detailed.add(String(id)),
     account: (value) => { accountId = value; },
     switchAfterLists: (value) => { accountAfterLists = value; },
@@ -312,6 +327,73 @@ test("posts one inbound webhook with Rolimon’s, RoUtility, and RAP gain or los
 
   await app.settings({ enabled: false });
   assert.equal(app.alarm(), undefined);
+});
+
+test("Grok Bot alone watches new inbound trades and sends both baskets without market data", async () => {
+  const app = fixture();
+  app.permission("denied");
+  app.failures.add("feed");
+  app.offers([
+    { items: [
+      { target: { kind: "asset", id: "99" }, userAssetId: "123" },
+      { target: { kind: "asset", id: "99" }, instanceId: copyUuid },
+    ], robux: 0 },
+    { items: [{ target: { kind: "bundle", id: "40" }, instanceId: "456" }], robux: 100 },
+  ]);
+  await app.settings({ grokBotInboundWebhook: { ...grokBotSettings, token: "Bearer sample-key" } });
+  assert.equal(app.alarm(), undefined);
+  app.lists.inbound = [trade(10)];
+  await app.settings({ grokBotInboundWebhook: grokBotSettings });
+  assert.equal(app.alarm().periodInMinutes, 0.5);
+  assert.deepEqual(app.requested, ["inbound"]);
+  assert.equal(app.posts.length, 0);
+
+  app.lists.inbound.unshift(trade(11));
+  app.grokHostPermission(false);
+  await app.tick();
+  assert.equal(app.posts.length, 0);
+  app.grokHostPermission(true);
+  await app.tick();
+  const [post] = app.posts;
+  assert.equal(post.url, grokBotUrl);
+  assert.equal(post.headers.Authorization, "Bearer sample-key");
+  assert.equal(post.headers["Content-Type"], "application/json");
+  assert.equal(post.credentials, "omit");
+  assert.equal(post.redirect, "error");
+  assert.deepEqual(post.body, {
+    event: "roxol.inbound_trade",
+    tradeId: "11",
+    tradeUrl: "https://www.roblox.com/trades?tab=Inbound&roxolTrade=11",
+    give: { items: [
+      { kind: "asset", id: "99", quantity: 1, uaid: "123" },
+      { kind: "asset", id: "99", quantity: 1, collectibleInstanceId: copyUuid },
+    ], robux: 0 },
+    receive: { items: [{ kind: "bundle", id: "40", quantity: 1, uaid: "456" }], robux: 100 },
+  });
+  await app.tick();
+  assert.equal(app.posts.length, 1);
+  assert.equal(app.notifications.size, 0);
+  await app.settings({ grokBotInboundWebhook: undefined });
+  assert.equal(app.alarm(), undefined);
+});
+
+test("retries only the failed destination after a worker restart", async () => {
+  for (const failing of [grokBotUrl, webhookUrl]) {
+    const app = fixture();
+    await app.settings({ inboundWebhookUrl: webhookUrl, grokBotInboundWebhook: grokBotSettings });
+    if (failing === grokBotUrl) app.grokBotStatus(503);
+    else app.failWebhook();
+    app.lists.inbound = [trade(11)];
+    await app.tick();
+    assert.deepEqual(app.posts.map(({ url }) => url), [webhookUrl, grokBotUrl]);
+    assert.equal(app.state[stateKey].categories.inbound.pending.length, 1);
+    app.restart();
+    app.grokBotStatus(200);
+    app.allowWebhook();
+    await app.run("startup");
+    assert.deepEqual(app.posts.map(({ url }) => url), [webhookUrl, grokBotUrl, failing]);
+    assert.equal(app.state[stateKey].categories.inbound.pending.length, 0);
+  }
 });
 
 test("builds a sample inbound embed with gain, loss, and the Robux fee", async () => {

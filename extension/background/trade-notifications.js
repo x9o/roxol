@@ -3,6 +3,7 @@ const RoxolTradeNotifications = (() => {
   const stateKey = "roxolTradeNotificationState";
   const cancellationKey = "roxolTradeCancellations";
   const webhookKey = "inboundWebhookUrl";
+  const grokKey = RoxolGrokBotWebhook.key;
   const maxAge = 5 * 60_000;
   const categories = {
     inbound: { setting: "notifyInbound", tab: "Inbound", title: (name) => `Trade from ${name}` },
@@ -10,6 +11,7 @@ const RoxolTradeNotifications = (() => {
     completed: { setting: "notifyCompleted", tab: "Completed", title: (name) => `Trade with ${name} completed` },
   };
   const settingsKeys = ["enabled", ...Object.values(categories).map(({ setting }) => setting)];
+  const watchKeys = [...settingsKeys, webhookKey, grokKey];
   const enabled = (settings, category) => settings.enabled !== false && settings[categories[category].setting] === true;
   const notificationId = (accountId, category, tradeId) => `roxol-trade:${accountId}:${category}:${tradeId}`;
 
@@ -112,29 +114,36 @@ const RoxolTradeNotifications = (() => {
       return next;
     }
 
+    function inboundDestinations(settings) {
+      return {
+        discord: RoxolInboundWebhook.url(settings[webhookKey]),
+        grok: RoxolGrokBotWebhook.settings(settings[grokKey]),
+      };
+    }
+
     function watchOf(settings) {
       const notify = Object.keys(categories).filter((category) => enabled(settings, category));
-      const webhook = settings.enabled === false ? null : RoxolInboundWebhook.url(settings[webhookKey]);
+      const { discord, grok } = inboundDestinations(settings);
+      const inbound = settings.enabled !== false && Boolean(discord || grok);
       const polling = [...notify];
-      if (webhook && !polling.includes("inbound")) polling.unshift("inbound");
-      return { notify, webhook, categories: polling };
+      if (inbound && !polling.includes("inbound")) polling.unshift("inbound");
+      return { notify, inbound, categories: polling };
     }
 
     async function tradeOffers(tradeId, accountId) {
       const offers = await fetchTrade(tradeId, accountId);
-      if (!Array.isArray(offers) || !offers.every(({ items }) => Array.isArray(items))) return null;
+      return Array.isArray(offers) && offers.length === 2 && offers.every(({ items }) => Array.isArray(items)) ? offers : null;
+    }
+
+    async function pricedOffers(offers) {
+      if (!offers) return null;
       const feed = await RoxolPublicMarket.readItemFeed();
       if (!feed) return null;
       return { offers, feed };
     }
 
-    async function tradeSummary(tradeId, accountId) {
-      const detail = await tradeOffers(tradeId, accountId);
-      return detail ? valueSummary(detail.offers, detail.feed) : null;
-    }
-
-    async function inboundDetail(tradeId, accountId) {
-      const detail = await tradeOffers(tradeId, accountId);
+    async function inboundDetail(offers) {
+      const detail = await pricedOffers(offers);
       if (!detail) return null;
       let utility = null;
       if (typeof RoxolPublicMarket.readUtility === "function") {
@@ -152,11 +161,11 @@ const RoxolTradeNotifications = (() => {
     }
 
     async function poll() {
-      const settings = await storage.get([...settingsKeys, stateKey, webhookKey]);
+      const settings = await storage.get([...watchKeys, stateKey]);
       const watch = watchOf(settings);
       if (!watch.categories.length) return;
       const canNotify = watch.notify.length > 0 && await chrome.notifications.getPermissionLevel() === "granted";
-      const active = canNotify ? watch.categories : (watch.webhook ? ["inbound"] : []);
+      const active = canNotify ? watch.categories : (watch.inbound ? ["inbound"] : []);
       if (!active.length) return;
       const account = await readAccount();
       if (account.status !== "signed-in") return;
@@ -185,17 +194,21 @@ const RoxolTradeNotifications = (() => {
         const queue = state.categories[category].pending.filter((trade) => trade.detectedAt > Date.now() - maxAge);
         state.categories[category].pending = queue;
         for (const trade of queue.slice(0, 5)) {
-          const current = await storage.get([...settingsKeys, webhookKey]);
+          const current = await storage.get(watchKeys);
           if (current.enabled === false) break;
           const desktop = canNotify && enabled(current, category);
-          const endpoint = category === "inbound" ? RoxolInboundWebhook.url(current[webhookKey]) : null;
-          if (!desktop && !endpoint) break;
+          const inbound = category === "inbound";
+          const { discord, grok } = inbound ? inboundDestinations(current) : {};
+          if (!desktop && !discord && !grok) break;
 
+          let offersPromise;
+          const loadOffers = () => (offersPromise ??= tradeOffers(trade.id, account.id).catch(() => null));
           let detailPromise;
-          const loadDetail = () => (detailPromise ??= inboundDetail(trade.id, account.id).catch(() => null));
-          if (endpoint && trade.webhookSent !== true) {
-            const latest = RoxolInboundWebhook.url((await storage.get(webhookKey))[webhookKey]);
-            const loaded = latest && await loadDetail();
+          const loadDetail = () => (detailPromise ??= loadOffers().then(inboundDetail).catch(() => null));
+          if (discord && trade.webhookSent !== true) {
+            const loaded = await loadDetail();
+            const saved = await storage.get(["enabled", webhookKey]);
+            const latest = saved.enabled === false ? null : RoxolInboundWebhook.url(saved[webhookKey]);
             if (latest && loaded && await RoxolInboundWebhook.post(latest, RoxolInboundWebhook.embed({
               trade, offers: loaded.offers, feed: loaded.feed, utility: loaded.utility,
             }))) {
@@ -204,13 +217,22 @@ const RoxolTradeNotifications = (() => {
             }
           }
 
+          if (grok && trade.grokBotSent !== true) {
+            const offers = await loadOffers();
+            const saved = await storage.get(["enabled", grokKey]);
+            const latest = saved.enabled === false ? null : RoxolGrokBotWebhook.settings(saved[grokKey]);
+            if (offers && latest && await RoxolGrokBotWebhook.post(latest, trade.id, offers)) {
+              trade.grokBotSent = true;
+              await storage.set({ [stateKey]: state });
+            }
+          }
+
           if (desktop && trade.notified !== true) {
             const id = notificationId(account.id, category, trade.id);
             if (!Object.hasOwn(visible, id) && !(await wasCanceled(category, trade.id))) {
-              const loaded = category === "inbound" && endpoint ? await loadDetail() : null;
-              const summary = loaded
-                ? valueSummary(loaded.offers, loaded.feed)
-                : await tradeSummary(trade.id, account.id).catch(() => null);
+              const loaded = inbound && discord ? await loadDetail() : null;
+              const priced = loaded ?? await loadOffers().then(pricedOffers).catch(() => null);
+              const summary = priced ? valueSummary(priced.offers, priced.feed) : null;
               if (!enabled(await storage.get(settingsKeys), category)) break;
               try {
                 if (!(await wasCanceled(category, trade.id))) {
@@ -229,11 +251,11 @@ const RoxolTradeNotifications = (() => {
             trade.notified = true;
           }
 
-          const webhookRequired = category === "inbound" &&
-            Boolean(RoxolInboundWebhook.url((await storage.get(webhookKey))[webhookKey]));
-          const webhookDone = !webhookRequired || trade.webhookSent === true;
+          const destinations = inbound ? inboundDestinations(await storage.get([webhookKey, grokKey])) : {};
+          const discordDone = !destinations.discord || trade.webhookSent === true;
+          const grokDone = !destinations.grok || trade.grokBotSent === true;
           const desktopDone = !desktop || trade.notified === true;
-          if (desktopDone && webhookDone) queue.splice(queue.indexOf(trade), 1);
+          if (desktopDone && discordDone && grokDone) queue.splice(queue.indexOf(trade), 1);
           await storage.set({ [stateKey]: state });
         }
       }
@@ -246,7 +268,7 @@ const RoxolTradeNotifications = (() => {
     }
 
     async function syncAlarm(reset = []) {
-      const settings = await storage.get([...settingsKeys, stateKey, webhookKey]);
+      const settings = await storage.get([...watchKeys, stateKey]);
       const active = watchOf(settings).categories;
       const state = settings[stateKey];
       if (state) {
@@ -269,15 +291,15 @@ const RoxolTradeNotifications = (() => {
       if (name === alarmName) enqueue(poll);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local" || ![...settingsKeys, webhookKey].some((key) => Object.hasOwn(changes, key))) return;
+      if (area !== "local" || !watchKeys.some((key) => Object.hasOwn(changes, key))) return;
       const reset = Object.entries(categories).filter(([, { setting }]) =>
         changes.enabled?.newValue === false || (Object.hasOwn(changes, setting) && changes[setting].newValue !== true),
       ).map(([category]) => category);
       enqueue(async () => {
         let dropping = reset;
         if (dropping.includes("inbound") && changes.enabled?.newValue !== false) {
-          const saved = await storage.get(webhookKey);
-          if (RoxolInboundWebhook.url(saved[webhookKey])) dropping = dropping.filter((category) => category !== "inbound");
+          const { discord, grok } = inboundDestinations(await storage.get([webhookKey, grokKey]));
+          if (discord || grok) dropping = dropping.filter((category) => category !== "inbound");
         }
         await syncAlarm(dropping);
       });

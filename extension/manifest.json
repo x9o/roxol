@@ -47,6 +47,7 @@
     "https://discordapp.com/*",
     "https://cdn.discordapp.com/*"
   ],
+  "optional_host_permissions": ["https://*/*"],
   "content_scripts": [
     {
       "matches": ["https://www.roblox.com/my/avatar*", "https://www.roblox.com/*/my/avatar*"],

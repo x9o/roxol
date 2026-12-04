@@ -131,6 +131,68 @@ inboundWebhook.addEventListener("change", async () => {
   }
 });
 
+const grokBotUrl = document.querySelector("#grok-bot-url");
+const grokBotToken = document.querySelector("#grok-bot-key");
+const saveGrokBot = document.querySelector("#save-grok-bot");
+const removeGrokBot = document.querySelector("#remove-grok-bot");
+const grokBotStatus = document.querySelector("#grok-bot-status");
+const grokBotKey = RoxolGrokBotWebhook.key;
+
+function showGrokBotStatus(message) {
+  grokBotStatus.hidden = !message;
+  grokBotStatus.textContent = message;
+}
+
+function renderGrokBot(destination) {
+  grokBotUrl.value = destination?.url ?? "";
+  grokBotToken.value = destination?.token ?? "";
+  removeGrokBot.disabled = !destination;
+}
+
+void chrome.storage.local.get(grokBotKey).then((saved) => {
+  renderGrokBot(RoxolGrokBotWebhook.settings(saved[grokBotKey]));
+  grokBotUrl.disabled = grokBotToken.disabled = saveGrokBot.disabled = false;
+}).catch(() => showGrokBotStatus("Roxol couldn't load the Grok Bot webhook."));
+
+saveGrokBot.addEventListener("click", async () => {
+  const destination = RoxolGrokBotWebhook.settings({ url: grokBotUrl.value, token: grokBotToken.value });
+  if (!destination) {
+    showGrokBotStatus("Enter the HTTPS POST URL and the key from your Grok Bot routine.");
+    return;
+  }
+  const { origin, url, token } = destination;
+  const canRemove = !removeGrokBot.disabled;
+  saveGrokBot.disabled = removeGrokBot.disabled = true;
+  try {
+    if (!await chrome.permissions.request({ origins: [origin] })) {
+      showGrokBotStatus("Allow access to the webhook host to save it.");
+      return;
+    }
+    await chrome.storage.local.set({ [grokBotKey]: { url, token } });
+    renderGrokBot(destination);
+    showGrokBotStatus("Grok Bot webhook saved.");
+  } catch {
+    showGrokBotStatus("Roxol couldn't save the Grok Bot webhook.");
+  } finally {
+    saveGrokBot.disabled = false;
+    if (canRemove) removeGrokBot.disabled = false;
+  }
+});
+
+removeGrokBot.addEventListener("click", async () => {
+  saveGrokBot.disabled = removeGrokBot.disabled = true;
+  try {
+    await chrome.storage.local.remove(grokBotKey);
+    renderGrokBot(null);
+    showGrokBotStatus("Grok Bot webhook removed.");
+  } catch {
+    removeGrokBot.disabled = false;
+    showGrokBotStatus("Roxol couldn't remove the Grok Bot webhook.");
+  } finally {
+    saveGrokBot.disabled = false;
+  }
+});
+
 const proofToken = document.querySelector("#discord-proof-token");
 const proofTokenKey = "discordProofToken";
 void chrome.storage.local.get(proofTokenKey).then((settings) => {

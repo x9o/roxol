@@ -11,6 +11,7 @@
     <script src="../shared/market_targets.js" defer></script>
     <script src="../shared/trades.js" defer></script>
     <script src="../background/inbound-webhook.js" defer></script>
+    <script src="../background/grok-bot-webhook.js" defer></script>
     <script src="../shared/preferences.js" defer></script>
     <script src="popup.js" defer></script>
   </head>
@@ -78,6 +79,17 @@
             <button class="roxol-button" type="button" id="test-notification" disabled>Send test notification</button>
           </div>
           <p id="notification-status" role="status" hidden></p>
+          <label class="preference-row" for="grok-bot-url">Grok Bot webhook URL
+            <input id="grok-bot-url" type="password" autocomplete="off" spellcheck="false" placeholder="POST URL" disabled />
+          </label>
+          <label class="preference-row" for="grok-bot-key">Grok Bot webhook key
+            <input id="grok-bot-key" type="password" autocomplete="off" spellcheck="false" placeholder="Key" disabled />
+          </label>
+          <div class="preference-row">
+            <button class="roxol-button" type="button" id="save-grok-bot" disabled>Save Grok Bot webhook</button>
+            <button class="roxol-button" type="button" id="remove-grok-bot" disabled>Remove</button>
+          </div>
+          <p id="grok-bot-status" role="status" hidden></p>
         </fieldset>
 
         <fieldset data-feature aria-describedby="history-source">
