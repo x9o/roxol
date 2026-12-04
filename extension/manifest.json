@@ -44,6 +44,18 @@
   ],
   "content_scripts": [
     {
+      "matches": ["https://www.roblox.com/my/avatar*", "https://www.roblox.com/*/my/avatar*"],
+      "js": ["content/avatar_multi_equip.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.roblox.com/my/avatar*", "https://www.roblox.com/*/my/avatar*"],
+      "js": ["content/avatar_search.js"],
+      "css": ["content/avatar.css"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": [
         "https://www.roblox.com/trades*",
         "https://www.roblox.com/*/trades*",

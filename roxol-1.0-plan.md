@@ -186,6 +186,13 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Verify notification delivery with fixtures and check the settings at desktop and narrow widths in Edge.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
+## Extension Avatar Editor
+
+- [x] Port RoValra's item search to the Roblox Avatar Editor.
+- [x] Port RoValra's multi-equip so regular item clicks can stack accessories and layered clothing.
+- [x] Verify search and multi-equip with an Avatar Editor fixture in Edge at desktop and narrow widths.
+- [ ] Verify search placement and outfit saving in a signed-in Roblox session.
+
 ## Development order
 
 1. Update existing MCP tools and deterministic analytics.
