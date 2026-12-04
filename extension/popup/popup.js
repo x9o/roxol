@@ -49,20 +49,29 @@ void chrome.notifications.getPermissionLevel().then((permission) => {
 
 testNotification.addEventListener("click", async () => {
   testNotification.disabled = true;
+  const notes = [];
   try {
-    if (await chrome.notifications.getPermissionLevel() !== "granted") {
-      showNotificationStatus(notificationsBlocked);
-      return;
+    try {
+      if (await chrome.notifications.getPermissionLevel() !== "granted") notes.push(notificationsBlocked);
+      else {
+        await chrome.notifications.create("roxol-trade-test", {
+          type: "basic",
+          iconUrl: chrome.runtime.getURL("assets/roxol-128.png"),
+          title: "Roxol trade notifications",
+          message: "Your test notification is ready.",
+        });
+        notes.push("Test notification sent.");
+      }
+    } catch {
+      notes.push("Roxol couldn't send a test notification.");
     }
-    await chrome.notifications.create("roxol-trade-test", {
-      type: "basic",
-      iconUrl: chrome.runtime.getURL("assets/roxol-128.png"),
-      title: "Roxol trade notifications",
-      message: "Your test notification is ready.",
-    });
-    showNotificationStatus("Test notification sent.");
-  } catch {
-    showNotificationStatus("Roxol couldn't send a test notification.");
+    const typed = inboundWebhook.value.trim();
+    const endpoint = RoxolInboundWebhook.url(typed);
+    if (!typed) notes.push("Add an inbound webhook to send a test embed.");
+    else if (!endpoint) notes.push("Enter a Discord webhook URL to send a test embed.");
+    else if (await RoxolInboundWebhook.post(endpoint, RoxolInboundWebhook.sample())) notes.push("Test embed sent.");
+    else notes.push("Roxol couldn't send the test embed.");
+    showNotificationStatus(notes.join(" "));
   } finally {
     testNotification.disabled = !loaded;
   }
@@ -77,6 +86,48 @@ form.addEventListener("change", async ({ target: control }) => {
   } catch {
     renderControl(control);
     showSettingsError("Roxol couldn't save this preference.");
+  }
+});
+
+const inboundWebhook = document.querySelector("#inbound-webhook");
+const webhookStatus = document.querySelector("#webhook-status");
+const webhookKey = "inboundWebhookUrl";
+
+function showWebhookStatus(message) {
+  webhookStatus.hidden = !message;
+  webhookStatus.textContent = message;
+}
+
+void chrome.storage.local.get(webhookKey).then((settings) => {
+  inboundWebhook.value = settings[webhookKey] ?? "";
+  inboundWebhook.disabled = false;
+}).catch(() => showSettingsError("Roxol couldn't load the inbound webhook."));
+
+inboundWebhook.addEventListener("change", async () => {
+  const value = inboundWebhook.value.trim();
+  inboundWebhook.value = value;
+  if (!value) {
+    try {
+      await chrome.storage.local.remove(webhookKey);
+      showWebhookStatus("");
+      showSettingsError("");
+    } catch {
+      showSettingsError("Roxol couldn't save the inbound webhook.");
+    }
+    return;
+  }
+  const normalized = RoxolInboundWebhook.url(value);
+  if (!normalized) {
+    showWebhookStatus("Enter a Discord webhook URL, or clear this field.");
+    return;
+  }
+  try {
+    await chrome.storage.local.set({ [webhookKey]: normalized });
+    inboundWebhook.value = normalized;
+    showWebhookStatus("");
+    showSettingsError("");
+  } catch {
+    showSettingsError("Roxol couldn't save the inbound webhook.");
   }
 });
 

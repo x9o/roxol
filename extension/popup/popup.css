@@ -72,13 +72,14 @@ legend {
   min-height: 30px;
 }
 
-.preference-row + .preference-row { border-top: 1px solid var(--roxol-line); }
+.preference-row + .preference-row,
+#webhook-status + .preference-row { border-top: 1px solid var(--roxol-line); }
 .preference-row:has(input:enabled) { cursor: pointer; }
 fieldset:disabled .preference-row { color: var(--roxol-muted); }
 
 select { min-width: 76px; }
-#discord-proof-token {
-  width: 110px;
+#discord-proof-token, #inbound-webhook {
+  width: 132px;
   min-width: 0;
   border: 1px solid var(--roxol-line);
   border-radius: 5px;
@@ -125,4 +126,5 @@ input[role="switch"]:disabled { opacity: .55; }
   input[role="switch"]::before { content: none; }
 }
 
-#settings-status, #notification-status { font-size: .8125rem; }
+#settings-status, #notification-status, #webhook-status { font-size: .8125rem; }
+#webhook-status { padding-bottom: 4px; }

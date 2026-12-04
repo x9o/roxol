@@ -6,8 +6,9 @@ const vm = require("node:vm");
 const test = require("node:test");
 
 const extension = resolve(__dirname, "../../extension");
-const scripts = ["shared/market_targets.js", "shared/trades.js", "background/trade-notifications.js"]
+const scripts = ["shared/market_targets.js", "shared/trades.js", "background/inbound-webhook.js", "background/trade-notifications.js"]
   .map((file) => readFileSync(resolve(extension, file), "utf8"));
+const webhookUrl = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz";
 const alarmName = "roxol-trade-notifications";
 const stateKey = "roxolTradeNotificationState";
 const id = (kind, trade, account = "1") => `roxol-trade:${account}:${kind}:${trade}`;
@@ -18,8 +19,13 @@ function fixture() {
   const requested = [];
   const accountsRead = [];
   const notifications = new Map();
+  const posts = [];
+  const feed = new Map([["asset:99", { value: 50, name: "Fedora", rap: 40, demand: "High", trend: "Raising" }]]);
+  const utility = new Map();
   const tabs = [];
   const failures = new Set();
+  const detailed = new Set(["11"]);
+  let webhookOk = true;
   let accountId = "1";
   let accountAfterLists;
   let alarm;
@@ -71,20 +77,30 @@ function fixture() {
           response: { ok: !failures.has(category), json: async () => ({ data: structuredClone(lists[category]) }) },
         };
       },
-      fetchTrade: async (tradeId) => tradeId === "11" ? [
+      fetchTrade: async (tradeId) => detailed.has(String(tradeId)) ? [
         { items: [{ target: { kind: "asset", id: "99" }, rap: 40 }], robux: 0 },
         { items: [], robux: 100 },
       ] : null,
     };
-    const RoxolPublicMarket = { readItemFeed: async () => new Map([["asset:99", { value: 50 }]]) };
+    const RoxolPublicMarket = {
+      readItemFeed: async () => feed,
+      readUtility: async () => ({ status: "ok", items: utility }),
+    };
+    const fetch = async (url, init) => {
+      posts.push({ url, body: JSON.parse(init.body), redirect: init.redirect });
+      return { ok: webhookOk, status: webhookOk ? 204 : 500 };
+    };
     vm.runInNewContext(scripts.join("\n") + "\nRoxolTradeNotifications.start(dependencies)", {
-      chrome, URL, dependencies, RoxolPublicMarket,
+      chrome, URL, AbortSignal, fetch, dependencies, RoxolPublicMarket,
     });
   }
 
   start();
   return {
-    state, lists, requested, accountsRead, notifications, tabs, failures, restart: start,
+    state, lists, requested, accountsRead, notifications, posts, feed, utility, tabs, failures, restart: start,
+    failWebhook: () => { webhookOk = false; },
+    allowWebhook: () => { webhookOk = true; },
+    detail: (id) => detailed.add(String(id)),
     account: (value) => { accountId = value; },
     switchAfterLists: (value) => { accountAfterLists = value; },
     permission: (value) => { permission = value; },
@@ -225,4 +241,100 @@ test("retries delivery, honors permissions and reseeds after disable or a long g
   assert.equal(app.notifications.size, 1);
   await app.settings({ notifyInbound: false });
   assert.equal(app.alarm(), undefined);
+});
+
+test("posts one inbound webhook with Rolimon’s, RoUtility, and RAP gain or loss", async () => {
+  const app = fixture();
+  app.permission("denied");
+  await app.settings({ inboundWebhookUrl: "https://example.com/hook" });
+  assert.equal(app.alarm(), undefined);
+  assert.equal(app.posts.length, 0);
+
+  app.utility.set("99", { value: 80, rap: 40 });
+  app.feed.get("asset:99").projected = true;
+  const expires = Date.now() + 86_400_000;
+  const inbound = trade(11);
+  inbound.user = { id: 7, name: "trader", displayName: "Trader" };
+  inbound.expiration = new Date(expires).toISOString();
+  app.lists.inbound = [trade(10)];
+  await app.settings({ inboundWebhookUrl: webhookUrl });
+  assert.equal(app.alarm().periodInMinutes, 0.5);
+  assert.equal(app.posts.length, 0);
+  assert.deepEqual(app.requested, ["inbound"]);
+
+  app.lists.inbound.unshift(inbound);
+  app.failWebhook();
+  await app.tick();
+  assert.equal(app.posts.length, 1);
+  assert.equal(app.notifications.size, 0);
+  assert.equal(app.state.roxolTradeNotificationState.categories.inbound.pending.length, 1);
+
+  app.allowWebhook();
+  await app.tick();
+  assert.equal(app.posts.length, 2);
+  const body = app.posts[1].body;
+  assert.equal(app.posts[1].url, webhookUrl);
+  assert.equal(app.posts[1].redirect, "error");
+  assert.deepEqual(body.allowed_mentions, { parse: [] });
+  assert.match(body.content, /📈 Rolimon’s \+20/);
+  assert.match(body.content, /📉 RoUtility -10/);
+  assert.match(body.content, /📈 RAP \+30/);
+  const embed = body.embeds[0];
+  assert.equal(embed.title, "📥 Trade from Trader");
+  assert.equal(embed.color, 0x2ECC71);
+  assert.equal(embed.url, "https://www.roblox.com/trades?tab=Inbound&roxolTrade=11");
+  assert.match(embed.description, /📈 \*\*Rolimon’s\*\* \+20/);
+  assert.match(embed.description, /📉 \*\*RoUtility\*\* -10/);
+  assert.match(embed.description, /📈 \*\*RAP\*\* \+30/);
+  assert.match(embed.fields[0].value, /⚠️ \[Fedora\]\(https:\/\/www\.roblox\.com\/catalog\/99\)/);
+  assert.match(embed.fields[0].value, /Rolimon’s 50 · RoUtility 80 · RAP 40/);
+  assert.match(embed.fields[0].value, /High demand · Raising/);
+  assert.match(embed.fields[1].value, /70\*\* Robux after the 30% fee \(100 sent\)/);
+  assert.match(embed.fields[2].value, /\[Trader\]\(https:\/\/www\.roblox\.com\/users\/7\/profile\) \(@trader\)/);
+  assert.match(embed.fields.at(-1).value, /<t:\d+:R>/);
+  assert.equal(app.state.roxolTradeNotificationState.categories.inbound.pending.length, 0);
+
+  await app.tick();
+  assert.equal(app.posts.length, 2);
+
+  app.feed.get("asset:99").value = 500;
+  app.detail(12);
+  app.lists.inbound.unshift(trade(12));
+  await app.tick();
+  assert.equal(app.posts.at(-1).body.embeds[0].color, 0xE74C3C);
+  assert.match(app.posts.at(-1).body.content, /📉 Rolimon’s -430/);
+
+  await app.settings({ notifyInbound: false, inboundWebhookUrl: webhookUrl });
+  app.detail(13);
+  app.lists.inbound.unshift(trade(13));
+  await app.tick();
+  assert.match(app.posts.at(-1).body.embeds[0].url, /roxolTrade=13/);
+
+  await app.settings({ enabled: false });
+  assert.equal(app.alarm(), undefined);
+});
+
+test("builds a sample inbound embed with gain, loss, and the Robux fee", async () => {
+  const posts = [];
+  const context = {
+    URL, AbortSignal, Map, Intl, Date, BigInt,
+    fetch: async (url, init) => {
+      posts.push({ url, body: JSON.parse(init.body) });
+      return { ok: true };
+    },
+  };
+  vm.runInNewContext(`${scripts.join("\n")}\nwebhookApi = RoxolInboundWebhook;`, context);
+  const message = context.webhookApi.sample();
+  assert.match(message.embed.title, /^🧪 Test · 📥 Trade from Sample Trader$/);
+  assert.equal(message.embed.url, "https://www.roblox.com/trades?tab=Inbound");
+  assert.match(message.content, /Test · 📈 Rolimon’s \+20,400/);
+  assert.match(message.content, /📉 RoUtility -19,600/);
+  assert.match(message.content, /📈 RAP \+15,400/);
+  assert.match(message.embed.fields[0].value, /⚠️ \[Sample Fedora\].*#42/);
+  assert.match(message.embed.fields[0].value, /1,000\*\* Robux/);
+  assert.match(message.embed.fields[1].value, /1,400\*\* Robux after the 30% fee \(2,000 sent\)/);
+  assert.match(message.embed.footer.text, /^Sample trade/);
+  assert.equal(await context.webhookApi.post(webhookUrl, message), true);
+  assert.equal(posts[0].url, webhookUrl);
+  assert.equal(posts[0].body.embeds[0].title, message.embed.title);
 });

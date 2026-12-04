@@ -42,6 +42,9 @@
     "https://www.rolimons.com/*",
     "https://routility.io/*",
     "https://discord.com/*",
+    "https://canary.discord.com/*",
+    "https://ptb.discord.com/*",
+    "https://discordapp.com/*",
     "https://cdn.discordapp.com/*"
   ],
   "content_scripts": [

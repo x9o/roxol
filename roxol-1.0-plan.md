@@ -185,6 +185,8 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Open the corresponding Roblox Trades tab from an alert and select the trade when its row is loaded.
 - [x] Verify notification delivery with fixtures and check the settings at desktop and narrow widths in Edge.
 - [x] Skip the duplicate account lookup on idle notification polls while retaining the 30-second cadence and rechecking new trade IDs and queued alerts.
+- [x] Send an inbound trade embed to a Discord webhook saved in the popup when the notifier detects a new inbound trade. Show Rolimon’s, RoUtility, and RAP gain or loss.
+- [x] Send a sample inbound embed from the test notification button when a webhook URL is entered.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
 ## Extension Avatar Editor
@@ -215,5 +217,3 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 7. Implement inventory and owner lookup.
 8. Create and test the outbound skill using the shared item profile.
 9. Optimize performance.
-
-Community discussion access, inventory visibility, and reliable stolen-item reports remain dependencies. Future item performance and counterparty acceptance remain uncertain.

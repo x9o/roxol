@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="popup.css" />
     <script src="../shared/market_targets.js" defer></script>
     <script src="../shared/trades.js" defer></script>
+    <script src="../background/inbound-webhook.js" defer></script>
     <script src="../shared/preferences.js" defer></script>
     <script src="popup.js" defer></script>
   </head>
@@ -69,6 +70,10 @@
           <label class="preference-row">Inbound trades <input type="checkbox" role="switch" name="notifyInbound" disabled /></label>
           <label class="preference-row">Declined outbound trades <input type="checkbox" role="switch" name="notifyDeclined" disabled /></label>
           <label class="preference-row">Completed trades <input type="checkbox" role="switch" name="notifyCompleted" disabled /></label>
+          <label class="preference-row" for="inbound-webhook">Inbound webhook
+            <input id="inbound-webhook" type="password" autocomplete="off" spellcheck="false" placeholder="Webhook URL" disabled />
+          </label>
+          <p id="webhook-status" role="status" hidden></p>
           <div class="preference-row">
             <button class="roxol-button" type="button" id="test-notification" disabled>Send test notification</button>
           </div>
