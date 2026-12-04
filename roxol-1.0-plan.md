@@ -193,6 +193,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Send an inbound trade embed to a Discord webhook saved in the popup when the notifier detects a new inbound trade. Show Rolimon’s, RoUtility, and RAP gain or loss.
 - [x] Send a sample inbound embed from the test notification button when a webhook URL is entered.
 - [x] Let users save a Grok Bot routine URL and key, grant access to its host, and send new inbound trade baskets to the routine with independent delivery retries.
+- [x] Open Grok Bot setup in Roxol's settings tab so the browser permission prompt cannot interrupt the toolbar popup's save, and show saved status in both views.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
 ## Deal watcher

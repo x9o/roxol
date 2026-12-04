@@ -79,15 +79,22 @@
             <button class="roxol-button" type="button" id="test-notification" disabled>Send test notification</button>
           </div>
           <p id="notification-status" role="status" hidden></p>
-          <label class="preference-row" for="grok-bot-url">Grok Bot webhook URL
-            <input id="grok-bot-url" type="password" autocomplete="off" spellcheck="false" placeholder="POST URL" disabled />
-          </label>
-          <label class="preference-row" for="grok-bot-key">Grok Bot webhook key
-            <input id="grok-bot-key" type="password" autocomplete="off" spellcheck="false" placeholder="Key" disabled />
-          </label>
-          <div class="preference-row">
-            <button class="roxol-button" type="button" id="save-grok-bot" disabled>Save Grok Bot webhook</button>
-            <button class="roxol-button" type="button" id="remove-grok-bot" disabled>Remove</button>
+          <div id="grok-bot-setup" hidden>
+            <div class="preference-row">
+              <button class="roxol-button" type="button" id="open-grok-bot-settings">Configure Grok Bot webhook</button>
+            </div>
+          </div>
+          <div id="grok-bot-fields" hidden>
+            <label class="preference-row" for="grok-bot-url">Grok Bot webhook URL
+              <input id="grok-bot-url" type="password" autocomplete="off" spellcheck="false" placeholder="POST URL" disabled />
+            </label>
+            <label class="preference-row" for="grok-bot-key">Grok Bot webhook key
+              <input id="grok-bot-key" type="password" autocomplete="off" spellcheck="false" placeholder="Key" disabled />
+            </label>
+            <div class="preference-row">
+              <button class="roxol-button" type="button" id="save-grok-bot" disabled>Save Grok Bot webhook</button>
+              <button class="roxol-button" type="button" id="remove-grok-bot" disabled>Remove</button>
+            </div>
           </div>
           <p id="grok-bot-status" role="status" hidden></p>
         </fieldset>

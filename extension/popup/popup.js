@@ -137,6 +137,13 @@ const saveGrokBot = document.querySelector("#save-grok-bot");
 const removeGrokBot = document.querySelector("#remove-grok-bot");
 const grokBotStatus = document.querySelector("#grok-bot-status");
 const grokBotKey = RoxolGrokBotWebhook.key;
+const inToolbarPopup = chrome.extension.getViews({ type: "popup" }).includes(window);
+
+document.querySelector("#grok-bot-setup").hidden = !inToolbarPopup;
+document.querySelector("#grok-bot-fields").hidden = inToolbarPopup;
+document.querySelector("#open-grok-bot-settings").addEventListener("click", () => {
+  void chrome.runtime.openOptionsPage().catch(() => showGrokBotStatus("Roxol couldn't open its settings tab."));
+});
 
 function showGrokBotStatus(message) {
   grokBotStatus.hidden = !message;
@@ -149,9 +156,18 @@ function renderGrokBot(destination) {
   removeGrokBot.disabled = !destination;
 }
 
-void chrome.storage.local.get(grokBotKey).then((saved) => {
-  renderGrokBot(RoxolGrokBotWebhook.settings(saved[grokBotKey]));
-  grokBotUrl.disabled = grokBotToken.disabled = saveGrokBot.disabled = false;
+void chrome.storage.local.get(grokBotKey).then(async (saved) => {
+  const destination = RoxolGrokBotWebhook.settings(saved[grokBotKey]);
+  if (destination) {
+    const allowed = await chrome.permissions.contains({ origins: [destination.origin] });
+    showGrokBotStatus(allowed ? "Grok Bot webhook saved." : "Grok Bot webhook saved. Allow host access in settings.");
+  } else {
+    showGrokBotStatus("Grok Bot webhook is not configured.");
+  }
+  if (!inToolbarPopup) {
+    renderGrokBot(destination);
+    grokBotUrl.disabled = grokBotToken.disabled = saveGrokBot.disabled = false;
+  }
 }).catch(() => showGrokBotStatus("Roxol couldn't load the Grok Bot webhook."));
 
 saveGrokBot.addEventListener("click", async () => {

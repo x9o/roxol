@@ -74,7 +74,8 @@ legend {
 
 .preference-row + .preference-row,
 #webhook-status + .preference-row,
-#notification-status + .preference-row { border-top: 1px solid var(--roxol-line); }
+#grok-bot-setup,
+#grok-bot-fields { border-top: 1px solid var(--roxol-line); }
 .preference-row:has(input:enabled) { cursor: pointer; }
 fieldset:disabled .preference-row { color: var(--roxol-muted); }
 
