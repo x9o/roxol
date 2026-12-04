@@ -16,10 +16,12 @@ function fixture() {
   const state = {};
   const lists = { inbound: [], completed: [], inactive: [], outbound: [] };
   const requested = [];
+  const accountsRead = [];
   const notifications = new Map();
   const tabs = [];
   const failures = new Set();
   let accountId = "1";
+  let accountAfterLists;
   let alarm;
   let permission = "granted";
   let listeners;
@@ -57,10 +59,14 @@ function fixture() {
       webRequest: { onCompleted: event("request") },
     };
     const dependencies = {
-      readAccount: async () => accountId ? { status: "signed-in", id: accountId } : { status: "signed-out" },
+      readAccount: async () => {
+        accountsRead.push(accountId);
+        return accountId ? { status: "signed-in", id: accountId } : { status: "signed-out" };
+      },
       requestPrivateRoblox: async (url) => {
         const category = new URL(url).pathname.split("/").at(-1);
         requested.push(category);
+        if (category === "completed" && accountAfterLists) accountId = accountAfterLists;
         return {
           response: { ok: !failures.has(category), json: async () => ({ data: structuredClone(lists[category]) }) },
         };
@@ -78,8 +84,9 @@ function fixture() {
 
   start();
   return {
-    state, lists, requested, notifications, tabs, failures, restart: start,
+    state, lists, requested, accountsRead, notifications, tabs, failures, restart: start,
     account: (value) => { accountId = value; },
+    switchAfterLists: (value) => { accountAfterLists = value; },
     permission: (value) => { permission = value; },
     alarm: () => alarm,
     run: async (name, ...args) => { listeners[name](...args); await settle(); },
@@ -96,6 +103,29 @@ function fixture() {
 
 const trade = (id, status = "Open", created = Date.now()) => ({
   id, status, created: new Date(created).toISOString(), user: { displayName: "Trader" },
+});
+
+test("uses one account lookup on idle polls and rechecks before saving new trade IDs or alerts", async () => {
+  const app = fixture();
+  await app.settings({ notifyInbound: true, notifyDeclined: true, notifyCompleted: true });
+  assert.deepEqual(app.accountsRead.splice(0), ["1", "1"]);
+  app.requested.length = 0;
+
+  await app.tick();
+  assert.deepEqual(app.accountsRead.splice(0), ["1"]);
+  assert.deepEqual(app.requested, ["inbound", "inactive", "outbound", "completed"]);
+
+  app.lists.outbound.push(trade(10));
+  await app.tick();
+  assert.deepEqual(app.accountsRead.splice(0), ["1", "1"]);
+
+  app.lists.inbound.push(trade(11));
+  app.switchAfterLists("2");
+  const before = structuredClone(app.state[stateKey]);
+  await app.tick();
+  assert.deepEqual(app.accountsRead, ["1", "2"]);
+  assert.deepEqual(app.state[stateKey], before);
+  assert.equal(app.notifications.size, 0);
 });
 
 test("seeds enabled categories, sends recent notices and resumes across worker restarts", async () => {

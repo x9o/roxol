@@ -37,6 +37,7 @@ export function createHoverPreview({ auth, getScene, readBaseAvatar, addItem }) 
     });
 
     async function addItemFromLink(model, href, type) {
+        const request = generation;
         const target = hoveredTarget;
         if (!target) return;
         try {
@@ -46,7 +47,7 @@ export function createHoverPreview({ auth, getScene, readBaseAvatar, addItem }) 
                 return;
             }
             const added = await addItem(model, target);
-            if (added && currentHoveredItemLink === href) {
+            if (added && request === generation && currentHoveredItemLink === href) {
                 currentHoveredItemType = model.outfit.getAssetId(Number(target.id))?.assetType.name;
             }
         } catch {
@@ -245,6 +246,7 @@ export function createHoverPreview({ auth, getScene, readBaseAvatar, addItem }) 
     }
 
     function loadCurrentHoveredItem() {
+        const request = generation;
         const originalCurrentHoveredItemElement = currentHoveredItemElement;
         const targetLink = currentHoveredItemLink;
         if (!targetLink) return;
@@ -265,6 +267,7 @@ export function createHoverPreview({ auth, getScene, readBaseAvatar, addItem }) 
 
         addItemFromLink(buildHoverOutfit, targetLink, targetType).then(() => {
             if (
+                request !== generation ||
                 currentHoveredItemElement !== originalCurrentHoveredItemElement ||
                 currentHoveredItemLink !== targetLink
             )

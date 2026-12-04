@@ -9,6 +9,7 @@ const staticRigs = new Map([
 ]);
 const auth = new Authentication();
 const outfits = new Map();
+const retryByOrigin = new Map();
 let baseAvatar;
 let setup;
 let renderer;
@@ -29,20 +30,40 @@ FLAGS.FETCH_FUNC = async (resource, options) => {
     const local = chrome.runtime.getURL("vendor/roavatar/" + rig);
     return Response.json({ locations: [{ location: local }] });
   }
-  // RoValra routes asset delivery through its background worker and fetches
-  // other renderer URLs directly with RoAvatar's original request options.
-  if (url.hostname !== "assetdelivery.roblox.com") return fetch(url, options);
+  if (url.hostname !== "assetdelivery.roblox.com") {
+    const retryAt = retryByOrigin.get(url.origin) ?? 0;
+    if (Date.now() < retryAt) return rateLimited(retryAt);
+    const response = await fetch(url, options);
+    // RoAvatar's immediate retry gets a local response during the cooldown.
+    if (response.status === 429) {
+      const now = Date.now();
+      const value = response.headers.get("Retry-After")?.trim();
+      const deadline = /^\d+$/.test(value ?? "") ? now + Number(value) * 1000 : Date.parse(value);
+      const next = Number.isFinite(deadline) ? Math.max(now + 1000, deadline) : now + 60_000;
+      retryByOrigin.set(url.origin, Math.max(retryByOrigin.get(url.origin) ?? 0, next));
+    }
+    return response;
+  }
   const result = await chrome.runtime.sendMessage({
     type: "roxol:marketplace-3d", url: url.href,
     headers: Object.fromEntries(new Headers(options?.headers)),
   });
+  if (result?.status === 429) return rateLimited(result.retryAt);
   return Response.json(result?.data ?? null, { status: result?.status ?? 502 });
 };
 CACHE.Mesh.maxEntries = 150;
 CACHE.AssetBuffer.maxEntries = 150;
 
+function rateLimited(retryAt) {
+  return new Response(null, {
+    status: 429,
+    headers: { "Retry-After": String(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))) },
+  });
+}
+
 function readBaseAvatar() {
   baseAvatar ??= API.Avatar.GetAvatarModel().then((avatar) => {
+    if (avatar instanceof Response && avatar.status === 429) baseAvatar = undefined;
     const model = avatar instanceof Response ? new OutfitModel() : avatar;
     model.background = undefined;
     return model;

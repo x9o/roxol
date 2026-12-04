@@ -184,6 +184,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Seed trade lists on first use, persist deduplication across worker restarts, and suppress alerts for cancellations made in the same browser.
 - [x] Open the corresponding Roblox Trades tab from an alert and select the trade when its row is loaded.
 - [x] Verify notification delivery with fixtures and check the settings at desktop and narrow widths in Edge.
+- [x] Skip the duplicate account lookup on idle notification polls while retaining the 30-second cadence and rechecking new trade IDs and queued alerts.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
 ## Extension Avatar Editor
@@ -199,6 +200,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Use RoValra's 3D and close icons in Roblox's thumbnail controls.
 - [x] Carry over RoValra's hover timing, item-specific camera, animation cycling, and hold-to-rotate button.
 - [x] Use RoValra's catalog lookup, signed-in asset delivery, and original loading condition for hover.
+- [x] Wait for a deliberate Marketplace hover before loading 3D assets, share matching in-flight asset requests, and honor Roblox rate-limit cooldowns.
 - [x] Verify item rendering, rotation, and popup switches in Edge.
 - [ ] Verify outfit rendering with a signed-in Roblox account and protected avatar meshes.
 

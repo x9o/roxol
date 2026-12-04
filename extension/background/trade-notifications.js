@@ -96,6 +96,13 @@ const RoxolTradeNotifications = (() => {
       return `Value ${delta} · Give ${give.toLocaleString()} · Get ${receive.toLocaleString()}`;
     }
 
+    function needsAccountCheck(previous, next) {
+      if (!previous || next.pending.length) return true;
+      const seen = new Set(previous.seen);
+      return next.seen.some((id) => !seen.has(id)) ||
+        Object.keys(next.outbound ?? {}).some((id) => !Object.hasOwn(previous.outbound ?? {}, id));
+    }
+
     async function poll() {
       const settings = await storage.get([...settingsKeys, stateKey]);
       const active = Object.keys(categories).filter((category) => enabled(settings, category));
@@ -106,17 +113,21 @@ const RoxolTradeNotifications = (() => {
       const state = saved?.accountId === account.id ? saved : { accountId: account.id, categories: {} };
       const now = Date.now();
       let checked = false;
+      let verifyAccount = false;
       for (const category of active) {
-        const next = await snapshot(category, state.categories[category], now).catch(() => null);
+        const previous = state.categories[category];
+        const next = await snapshot(category, previous, now).catch(() => null);
         if (!next) continue;
+        verifyAccount ||= needsAccountCheck(previous, next);
         state.categories[category] = next;
         checked = true;
       }
       if (!checked) return;
-      if ((await readAccount()).id !== account.id) return;
+      const withPending = active.filter((category) => state.categories[category]?.pending.length);
+      // Verify new trade IDs and queued alerts against a fresh account lookup.
+      if ((verifyAccount || withPending.length) && (await readAccount()).id !== account.id) return;
       // Save the queue before delivery so a suspended worker can resume it.
       await storage.set({ [stateKey]: state });
-      const withPending = active.filter((category) => state.categories[category]?.pending.length);
       if (!withPending.length) return;
       const visible = await chrome.notifications.getAll();
       for (const category of withPending) {

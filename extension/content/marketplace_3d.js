@@ -12,7 +12,8 @@
   let loadingApp;
   let preferences;
   let active;
-  let hoverCard;
+  let hover;
+  let hoverTimer;
   let detailButton;
   let detailKey;
   let scheduled;
@@ -51,7 +52,8 @@
   }
 
   function clearHover() {
-    hoverCard = undefined;
+    clearTimeout(hoverTimer);
+    hover = undefined;
     app?.hoverPreview.stop();
   }
 
@@ -103,19 +105,34 @@
         !preferences?.enabled || !preferences.marketplace3D || !preferences.marketplace3DHover ||
         active || event.pointerType === "touch") return;
     const thumbnail = event.target.closest?.(".item-card-thumb-container") || event.target.closest?.(thumbSelector);
-    if (!thumbnail || thumbnail === hoverCard || thumbnail.contains(event.relatedTarget)) return;
+    if (!thumbnail || thumbnail === hover?.thumbnail || thumbnail.contains(event.relatedTarget)) return;
     const card = thumbnail.closest(cardSelector);
     const anchor = thumbnail.closest("a[href]") || card?.closest("a[href]") ||
       card?.querySelector("a[href*='/catalog/'], a[href*='/bundles/']");
     const route = anchor?.origin === location.origin && routeOf(anchor.href);
     if (route?.page !== "detail") return;
     clearHover();
-    hoverCard = thumbnail;
-    void loadApp().then((renderer) => {
-      if (hoverCard === thumbnail) return renderer.hoverPreview.enter(thumbnail, anchor.href, route);
-    }).catch(() => {
-      if (hoverCard === thumbnail) clearHover();
-    });
+    const candidate = { thumbnail, pathname: location.pathname };
+    const href = anchor.href;
+    hover = candidate;
+    const isCurrent = () => hover === candidate && thumbnail.isConnected &&
+      candidate.pathname === location.pathname && anchor.href === href &&
+      preferences.enabled && preferences.marketplace3D && preferences.marketplace3DHover;
+    // Let the pointer pass over a thumbnail without loading its avatar or assets.
+    hoverTimer = setTimeout(async () => {
+      try {
+        if (isCurrent()) {
+          const renderer = await loadApp();
+          if (isCurrent()) {
+            await renderer.hoverPreview.enter(thumbnail, href, route);
+            return;
+          }
+        }
+      } catch {
+        // Keep the native thumbnail when loading a preview fails.
+      }
+      if (hover === candidate) clearHover();
+    }, 250);
   }
 
   function refresh() {
@@ -125,7 +142,8 @@
       (route?.page === "catalog" || route?.page === "detail");
     const key = allowed && route.page === "detail" ? keyOf(route) : undefined;
     if (active && (!allowed || !active.thumbnail.isConnected || active.key !== key)) clearPreview();
-    if (hoverCard && (!allowed || !preferences.marketplace3DHover || !hoverCard.isConnected)) clearHover();
+    if (hover && (!allowed || !preferences.marketplace3DHover || !hover.thumbnail.isConnected ||
+        hover.pathname !== location.pathname)) clearHover();
     const thumbnail = key && document.querySelector(detailSelector);
     const container = key && document.querySelector(buttonSelector);
     if (detailKey === key && detailButton?.isConnected && detailButton.parentElement === container) return;
@@ -157,12 +175,14 @@
 
   document.addEventListener("pointerover", cardPreview);
   document.addEventListener("pointerout", (event) => {
-    if (hoverCard?.contains(event.target) && !hoverCard.contains(event.relatedTarget) &&
+    const thumbnail = hover?.thumbnail;
+    if (thumbnail?.contains(event.target) && !thumbnail.contains(event.relatedTarget) &&
         !app?.hoverPreview.isRotateButton(event.relatedTarget)) {
       clearHover();
     }
   });
   window.addEventListener("popstate", scheduleRefresh);
+  window.navigation?.addEventListener("currententrychange", scheduleRefresh);
   const observer = new MutationObserver(scheduleRefresh);
   observer.observe(document.body, { subtree: true, childList: true });
   RoxolPreferences.watch((next) => {

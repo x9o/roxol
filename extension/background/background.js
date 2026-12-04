@@ -13,6 +13,13 @@ const cooldownReady = chrome.storage.session.get(COOLDOWN_KEY).then((stored) => 
 }).catch(() => {});
 let privateRequests = Promise.resolve();
 
+function robloxRetryDeadline(header) {
+  const now = Date.now();
+  const value = header?.trim();
+  const deadline = /^\d+$/.test(value ?? "") ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(deadline) ? Math.max(now + 1000, deadline) : now + 60_000;
+}
+
 function requestPrivateRoblox(url) {
   const request = privateRequests.then(async () => {
     await cooldownReady;
@@ -24,10 +31,7 @@ function requestPrivateRoblox(url) {
       signal: AbortSignal.timeout(5000),
     });
     if (response.status !== 429) return { response };
-    const header = response.headers.get("Retry-After")?.trim();
-    const now = Date.now();
-    const deadline = /^\d+$/.test(header ?? "") ? now + Number(header) * 1000 : Date.parse(header);
-    privateRetryAt = Number.isFinite(deadline) ? Math.max(now + 1000, deadline) : now + 60_000;
+    privateRetryAt = robloxRetryDeadline(response.headers.get("Retry-After"));
     await chrome.storage.session.set({ [COOLDOWN_KEY]: privateRetryAt }).catch(() => {});
     return { retryAt: privateRetryAt };
   });
