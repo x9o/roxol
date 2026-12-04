@@ -189,6 +189,10 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Send a sample inbound embed from the test notification button when a webhook URL is entered.
 - [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
 
+## Deal watcher
+
+- [x] Import the existing Roblox Limited deal watcher with its Edge monitoring, dashboard, Discord alerts, and Windows launchers.
+
 ## Extension Avatar Editor
 
 - [x] Port RoValra's item search to the Roblox Avatar Editor.

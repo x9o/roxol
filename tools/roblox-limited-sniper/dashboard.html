@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roxol Deal Watcher</title>
+<style>
+:root { color-scheme: dark; font: 16px "Segoe UI", sans-serif; background: #141817; color: #ecf3ef; --muted: #abbab2; --line: #35413b; --accent: #a8e5bf; }
+* { box-sizing: border-box; }
+body { max-width: 1050px; margin: auto; padding: clamp(16px, 4vw, 42px); }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.65rem, 5vw, 2.6rem); letter-spacing: -.045em; margin-bottom: 24px; }
+h2 { font-size: 1.25rem; }
+section, dialog { background: #1c2320; border: 1px solid var(--line); border-radius: 12px; padding: clamp(14px, 3vw, 22px); margin-bottom: 18px; }
+dialog { width: min(460px, calc(100% - 24px)); margin: auto; }
+dialog::backdrop { background: #000a; }
+.bar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.bar { justify-content: space-between; margin-bottom: 14px; }
+button, input, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: .55rem .7rem; background: #141817; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: var(--accent); color: #14221a; font-weight: 650; }
+.danger { color: #ffc0b6; }
+.muted, small { color: var(--muted); }
+.notice { color: #f0d38c; margin-top: 10px; }
+.error { color: #ffc0b6; margin: 10px 0; }
+.error:empty, .notice:empty { display: none; }
+summary { cursor: pointer; }
+pre { height: 12rem; overflow: auto; background: #141817; border-radius: 6px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { border-bottom: 1px solid var(--line); padding: 9px 8px; }
+th { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+td:first-child { width: 54%; }
+td small { display: block; margin-top: 3px; }
+td:last-child { text-align: right; }
+.search { flex: 1; min-width: 140px; max-width: 320px; }
+form label { display: grid; gap: 3px; margin: 12px 0; }
+form .actions { margin-top: 18px; }
+#delete-item { margin-right: auto; }
+#mention-settings { margin-bottom: 12px; }
+#discord-user-ids { width: min(100%, 560px); resize: vertical; }
+#mention-form .actions { margin-top: 8px; }
+</style>
+<script src="/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Roxol Deal Watcher</h1>
+<section aria-labelledby="edge-title">
+  <div class="bar">
+    <div><h2 id="edge-title">Edge watcher</h2><p id="status" class="muted" role="status">Checking status…</p></div>
+    <div class="actions">
+      <select id="mode" aria-label="Watcher mode">
+        <option value="discord" selected>Send Discord alerts</option>
+        <option value="preview">Preview · Discord off</option>
+      </select>
+      <button id="start" class="primary" disabled>Start watcher</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </div>
+  <details id="mention-settings">
+    <summary>Discord mentions</summary>
+    <form id="mention-form">
+      <label for="discord-user-ids">Discord user IDs
+        <textarea id="discord-user-ids" rows="2" spellcheck="false" aria-describedby="mention-help" disabled></textarea>
+        <small id="mention-help">Separate IDs with commas, spaces, or new lines. Leave blank to send alerts without pings.</small>
+      </label>
+      <div class="actions">
+        <button type="submit" id="save-mentions" disabled>Save Discord mentions</button>
+        <span id="mention-status" class="muted" role="status"></span>
+      </div>
+      <p id="mention-error" class="error" role="alert"></p>
+    </form>
+  </details>
+  <details><summary>Watcher log</summary><pre id="logs">No output yet.</pre></details>
+  <p class="notice" id="restart" role="status"></p>
+  <p class="error" id="watcher-error" role="alert"></p>
+</section>
+<section aria-labelledby="items-title">
+  <div class="bar">
+    <div><h2 id="items-title">Watchlist</h2><p class="muted" id="count">Loading…</p></div>
+    <div class="actions"><input class="search" id="search" type="search" aria-label="Search watchlist" placeholder="Search name, label or ID"><button class="primary" id="add" disabled>Add item</button></div>
+  </div>
+  <p class="error" id="list-error" role="alert"></p>
+  <div class="table-wrap">
+    <table><thead><tr><th>Item</th><th>Min. discount</th><th></th></tr></thead><tbody id="items"></tbody></table>
+  </div>
+</section>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+<form id="edit-form">
+  <h2 id="editor-title">Edit item</h2>
+  <label>Asset ID <input name="asset_id" inputmode="numeric" pattern="[0-9]+" required></label>
+  <label>Item name <input name="name" required></label>
+  <label>Short label <input name="label" required></label>
+  <label>Minimum discount (%) <input name="min_discount_percent" type="number" min="0" max="99" step="1" aria-describedby="discount-help"><small id="discount-help"></small></label>
+  <label>Creator user ID <input name="creator_user_id" inputmode="numeric" pattern="[0-9]+" placeholder="Optional"></label>
+  <p class="error" id="edit-error" role="alert"></p>
+  <div class="actions">
+    <button type="button" class="danger" id="delete-item">Remove item</button>
+    <button type="button" id="cancel">Cancel</button>
+    <button type="submit" class="primary" id="save">Save item</button>
+  </div>
+</form>
+</dialog>
+</body>
+</html>

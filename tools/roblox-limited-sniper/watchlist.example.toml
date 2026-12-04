@@ -1,0 +1,7 @@
+min_discount_percent = 10
+deal_activity_enabled = true
+
+[[items]]
+asset_id = 1048037
+name = "Bighead"
+label = "Bighead"
