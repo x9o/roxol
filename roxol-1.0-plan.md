@@ -180,7 +180,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 
 ## Extension trade picker
 
-- [x] Give inventory tiles room for both provider values and keep the last row reachable by scrolling.
+- [x] Fit both provider values on every tile and keep the inventory pagination below the full grid. Verify that nested tile wrappers and the inventory grid stay free of scrollbars at desktop and narrow widths.
 - [x] Align provider values, demand, trend, and sales controls inside selected offer slots. Verify desktop and narrow layouts and control previews with an Edge fixture.
 
 ## Extension trade notifications

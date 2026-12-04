@@ -339,20 +339,20 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-/* Inventory cells include the provider rows in their height. Keep the list scrollable. */
-.trade-inventory-panel :is(.item-card, .grid-item-container, .item-card-container, li):has(.roxol-card:not([hidden])) {
+/* Let the paginated inventory grow through Roblox's grid and tile wrappers. */
+.trade-inventory-panel:has(.roxol-card:not([hidden])),
+.trade-inventory-panel :has(.roxol-card:not([hidden])) {
   height: auto;
   max-height: none;
+  overflow: visible;
+  grid-auto-rows: auto;
 }
 
 .trade-inventory-panel
-  :is(.hlist, .item-cards, .item-cards-stackable, :has(> :is(.item-card, .grid-item-container, .item-card-container))):has(.roxol-card:not([hidden])) {
+  :is(.hlist, .item-cards, .item-cards-stackable):has(.roxol-card:not([hidden])) {
   grid-template-rows: none;
-  grid-auto-rows: auto;
   align-content: start;
   row-gap: 12px;
-  overflow-y: auto;
-  padding-block-end: 8px;
 }
 
 .trade-inventory-panel .roxol-card .roxol-item-value,
