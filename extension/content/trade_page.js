@@ -531,7 +531,7 @@
       if (!preferences.tradeItems && !(preferences.tradeProjected && meta?.rolimons?.projected)) continue;
       const routilityValue = target.kind === "asset" ? utilityPrices?.[target.id] : null;
       byCard.set(card, {
-        ...target, ...meta, limited: true, rap, rapSource: "Roblox",
+        ...target, ...meta, limited: true, rap, rapSource: "Roblox", inlineControls: !!card.closest(requestOffer),
         copyId: instanceId || userAssetId, serial, routilityValue,
       });
     }
@@ -543,8 +543,9 @@
     }
     for (const [card, item] of byCard) {
       if (widgets.has(card)) continue;
-      const widget = ui.mountCard(card, item, {
-        priceIsRap: true, linkValue: true,
+      const slot = item.inlineControls ? card.querySelector(".trade-request-item:not(.blank-item, .draggable-border)") : null;
+      const widget = ui.mountCard(slot || card, item, {
+        priceIsRap: true, linkValue: true, inlineControls: item.inlineControls,
         showValue: preferences.tradeItems, indicators: preferences.tradeItems,
         sales: preferences.tradeItems, projected: preferences.tradeProjected,
       });

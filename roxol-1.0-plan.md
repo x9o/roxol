@@ -178,6 +178,11 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Let RoUtility trade-ad scans use the per-request timeout for each page and preserve completed pages when a request times out.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
+## Extension trade picker
+
+- [x] Give inventory tiles room for both provider values and keep the last row reachable by scrolling.
+- [x] Align provider values, demand, trend, and sales controls inside selected offer slots. Verify desktop and narrow layouts and control previews with an Edge fixture.
+
 ## Extension trade notifications
 
 - [x] Port Nevos's opt-in desktop alerts for inbound, declined outbound, and completed trades. Add a test notification in Roxol settings.

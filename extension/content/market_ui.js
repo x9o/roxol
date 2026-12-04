@@ -909,7 +909,7 @@ const RoxolMarketUI = (() => {
 
   function mountCard(card, item, {
     nativeLabel = "Roblox RAP", priceIsRap = false, linkValue = false,
-    showValue = true, indicators = true, sales = true, projected = true,
+    showValue = true, indicators = true, sales = true, projected = true, inlineControls = false,
   } = {}) {
     const image = card.querySelector("img");
     const thumbnail = card.querySelector(thumbnailSelector) || (image?.parentElement !== card ? image?.parentElement : null);
@@ -933,8 +933,13 @@ const RoxolMarketUI = (() => {
       showValue, indicators, sales, projected,
     });
     const anchor = price || name;
-    const nativeWrapper = linkValue && (anchor || card).closest("a, button");
-    if (nativeWrapper) nativeWrapper.after(panel);
+    const nativeWrapper = !inlineControls && linkValue && (anchor || card).closest("a, button");
+    if (inlineControls) {
+      panel.classList.add("roxol-offer-card");
+      panel.hidden = panel.hidden && overlay.hidden;
+      panel.append(overlay);
+      card.append(panel);
+    } else if (nativeWrapper) nativeWrapper.after(panel);
     else if (anchor && !thumbnail.contains(anchor)) anchor.after(panel);
     else card.append(panel);
     // Roblox uses clickable tiles in the picker and sometimes wraps the thumbnail in a link.
@@ -947,7 +952,7 @@ const RoxolMarketUI = (() => {
       if (event.key === "Enter" || event.key === " ") event.stopPropagation();
     });
     const link = thumbnail.closest("a[href]");
-    const anchored = link && CSS.supports("top", "anchor(top)");
+    const anchored = !inlineControls && link && CSS.supports("top", "anchor(top)");
     const oldAnchor = thumbnail.style.getPropertyValue("anchor-name");
     if (anchored) {
       const anchorName = `--roxol-thumbnail-${++cardAnchorCount}`;
@@ -955,7 +960,7 @@ const RoxolMarketUI = (() => {
       overlay.style.setProperty("position-anchor", anchorName);
       overlay.classList.add("roxol-card-anchored");
       link.after(overlay);
-    } else {
+    } else if (!inlineControls) {
       if (getComputedStyle(thumbnail).position === "static") thumbnail.classList.add("roxol-card-relative");
       thumbnail.append(overlay);
     }
@@ -974,12 +979,12 @@ const RoxolMarketUI = (() => {
       valid: () => panel.isConnected && (nativeWrapper
         ? nativeWrapper.isConnected && panel.parentElement === nativeWrapper.parentElement : card.contains(panel)) &&
         thumbnail.isConnected &&
-        (anchored ? overlay.previousElementSibling === link : overlay.parentElement === thumbnail) &&
+        (anchored ? overlay.previousElementSibling === link : overlay.parentElement === (inlineControls ? panel : thumbnail)) &&
         card.querySelector(cardPriceSelector) === price && price?.textContent === priceText,
       remove() {
         overlay.remove();
         panel.remove();
-        thumbnail.classList.remove("roxol-card-relative");
+        if (!inlineControls) thumbnail.classList.remove("roxol-card-relative");
         if (anchored) thumbnail.style.setProperty("anchor-name", oldAnchor);
         if (nativePrice) {
           if (oldLabel == null) price.removeAttribute("aria-label");

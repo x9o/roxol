@@ -339,7 +339,76 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.trade-request-item:has(.roxol-card) { height: auto; }
+/* Inventory cells include the provider rows in their height. Keep the list scrollable. */
+.trade-inventory-panel :is(.item-card, .grid-item-container, .item-card-container, li):has(.roxol-card:not([hidden])) {
+  height: auto;
+  max-height: none;
+}
+
+.trade-inventory-panel
+  :is(.hlist, .item-cards, .item-cards-stackable, :has(> :is(.item-card, .grid-item-container, .item-card-container))):has(.roxol-card:not([hidden])) {
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  align-content: start;
+  row-gap: 12px;
+  overflow-y: auto;
+  padding-block-end: 8px;
+}
+
+.trade-inventory-panel .roxol-card .roxol-item-value,
+.roxol-offer-card .roxol-item-value {
+  min-inline-size: 0;
+}
+
+.trade-inventory-panel .roxol-card .roxol-value-with-link,
+.roxol-offer-card .roxol-value-with-link {
+  min-inline-size: 0;
+  white-space: normal;
+}
+
+.trade-inventory-panel .roxol-card .roxol-value-link,
+.roxol-offer-card .roxol-value-link { flex: none; }
+
+.trade-request-window-offer
+  :is(.trade-request-item, [ng-repeat="slot in offer.slots"]):has(.roxol-offer-card:not([hidden])) {
+  height: auto;
+  max-height: none;
+  flex-wrap: wrap;
+}
+
+/* Put the selected item's values and controls in a footer inside the slot. */
+.roxol-item.roxol-offer-card {
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 6px 0 0;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--roxol-line);
+}
+
+.roxol-offer-card .roxol-item-value {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-inline-size: 100%;
+}
+
+:is(.trade-inventory-panel .roxol-card, .roxol-offer-card) .roxol-item-value .roxol-metric {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+:is(.trade-inventory-panel .roxol-card, .roxol-offer-card) .roxol-item-value dt { flex: none; }
+.roxol-offer-card > .roxol-card-overlay {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-inline-start: auto;
+}
+.roxol-offer-card .roxol-card-overlay > :is(.roxol-actions, .roxol-card-control) { position: static; }
+.roxol-offer-card .roxol-card-overlay .roxol-card-daily-sales { max-width: none; }
 
 /* Let selected trade cards and their list grow before Roblox lays out the offer totals. */
 .trade-list-detail-offer
