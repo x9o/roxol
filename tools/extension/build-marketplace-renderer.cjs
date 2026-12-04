@@ -13,7 +13,7 @@ const draco = fs.readFileSync(path.join(path.dirname(renderer),
 
 const output = fromInstall("esbuild").buildSync({
   stdin: {
-    contents: 'export { API, Authentication, CACHE, FLAGS, OutfitModel, OutfitRenderer, RBXRenderer } from "roavatar-renderer";',
+    contents: 'export { API, AssetTypes, Authentication, CACHE, CFrame, FLAGS, OutfitModel, OutfitRenderer, RBXRenderer } from "roavatar-renderer";',
     resolveDir: path.resolve(prefix),
   },
   bundle: true,

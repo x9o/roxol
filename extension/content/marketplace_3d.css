@@ -20,8 +20,36 @@
   color: var(--color-content-emphasis, CanvasText);
 }
 
-.roxol-3d-hover {
+.roxol-3d-hover-canvas {
+  position: fixed !important;
+  inset: 0;
+  z-index: 1;
   pointer-events: none;
+}
+
+.roxol-3d-hover-ready img {
+  visibility: hidden;
+}
+
+.rovalra-hover-rotate-button {
+  position: fixed;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 6px;
+  color: CanvasText;
+  background: Canvas;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.rovalra-hover-rotate-button svg {
+  width: 100%;
+  fill: currentColor;
 }
 
 .roxol-3d-detail canvas {

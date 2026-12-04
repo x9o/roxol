@@ -117,7 +117,7 @@
       "matches": ["https://www.roblox.com/*"]
     },
     {
-      "resources": ["content/marketplace_3d_renderer.mjs", "vendor/roavatar/renderer.mjs", "vendor/roavatar/RigR6.rbxm", "vendor/roavatar/RigR15.rbxm"],
+      "resources": ["content/marketplace_3d_renderer.mjs", "content/marketplace_3d_hover.mjs", "vendor/roavatar/renderer.mjs", "vendor/roavatar/RigR6.rbxm", "vendor/roavatar/RigR15.rbxm"],
       "matches": ["https://www.roblox.com/*"]
     }
   ]

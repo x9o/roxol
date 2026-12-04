@@ -1,6 +1,7 @@
 import {
   API, Authentication, CACHE, FLAGS, OutfitModel, OutfitRenderer, RBXRenderer,
 } from "../vendor/roavatar/renderer.mjs";
+import { createHoverPreview } from "./marketplace_3d_hover.mjs";
 
 const staticRigs = new Map([
   ["134202675113006", "RigR6.rbxm"],
@@ -16,23 +17,25 @@ let queue = Promise.resolve();
 
 FLAGS.ONLINE_ASSETS = true;
 FLAGS.AUDIO_ENABLED = false;
-FLAGS.API_REQUEST_RETRY = false;
 // The renderer's default blob workers can be blocked by Roblox's CSP.
 FLAGS.USE_WORKERS = false;
 FLAGS.FETCH_FUNC = async (resource, options) => {
   const url = new URL(resource);
   if (url.href === chrome.runtime.getURL("vendor/roavatar/RigR6.rbxm") ||
       url.href === chrome.runtime.getURL("vendor/roavatar/RigR15.rbxm")) return fetch(url);
-  if ((options?.method ?? "GET") !== "GET" || url.protocol !== "https:") return new Response(null, { status: 403 });
-  if (url.hostname.endsWith(".rbxcdn.com")) {
-    return fetch(url, { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(7000) });
-  }
+  if (url.protocol !== "https:") return new Response(null, { status: 403 });
   const rig = url.hostname === "assetdelivery.roblox.com" && staticRigs.get(url.searchParams.get("id"));
   if (rig) {
     const local = chrome.runtime.getURL("vendor/roavatar/" + rig);
     return Response.json({ locations: [{ location: local }] });
   }
-  const result = await chrome.runtime.sendMessage({ type: "roxol:marketplace-3d", url: url.href });
+  // RoValra routes asset delivery through its background worker and fetches
+  // other renderer URLs directly with RoAvatar's original request options.
+  if (url.hostname !== "assetdelivery.roblox.com") return fetch(url, options);
+  const result = await chrome.runtime.sendMessage({
+    type: "roxol:marketplace-3d", url: url.href,
+    headers: Object.fromEntries(new Headers(options?.headers)),
+  });
   return Response.json(result?.data ?? null, { status: result?.status ?? 502 });
 };
 CACHE.Mesh.maxEntries = 150;
@@ -52,9 +55,7 @@ function readOutfit({ kind, id }) {
   if (!outfits.has(key)) {
     const pending = readBaseAvatar().then(async (avatar) => {
       const model = avatar.clone();
-      const added = kind === "bundle"
-        ? await model.outfit.addBundleId(Number(id))
-        : await model.outfit.addAssetIdEconomy(Number(id));
+      const added = await addItem(model, { kind, id });
       if (!added) throw new Error("Item unavailable");
       return model;
     });
@@ -65,6 +66,12 @@ function readOutfit({ kind, id }) {
   return outfits.get(key);
 }
 
+function addItem(model, { kind, id }) {
+  return kind === "bundle"
+    ? model.outfit.addBundleId(Number(id))
+    : model.outfit.addAssetIdEconomy(Number(id));
+}
+
 async function getScene() {
   RBXRenderer.createLoadingIcon = false;
   setup ??= RBXRenderer.fullSetup(true, true, false);
@@ -73,6 +80,14 @@ async function getScene() {
   if (RBXRenderer.firstScene.shadowPlane) RBXRenderer.firstScene.shadowPlane.visible = false;
   return RBXRenderer.firstScene;
 }
+
+export const hoverPreview = createHoverPreview({
+  auth, getScene, readBaseAvatar,
+  addItem: async (model, { kind, id }) => kind === "bundle"
+    ? model.outfit.addBundleId(Number(id))
+    : await model.outfit.addAssetId(Number(id), new Authentication()) ||
+      model.outfit.addAssetIdEconomy(Number(id)),
+});
 
 function loadModel(model, scene) {
   return new Promise((resolve, reject) => {
@@ -106,7 +121,7 @@ export function stop() {
   RBXRenderer.canvasContainer?.remove();
 }
 
-export function show(target, host, { signal, hover }) {
+export function show(target, host, { signal }) {
   const outfit = readOutfit(target);
   const scene = getScene();
   const ready = Promise.all([outfit, scene]);
@@ -122,9 +137,9 @@ export function show(target, host, { signal, hover }) {
     element.querySelector("canvas").setAttribute("aria-label", "3D avatar preview");
     host.append(element);
     const controls = renderScene.controls;
-    controls.enabled = !hover;
-    controls.autoRotate = hover && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    controls.autoRotateSpeed = 4;
+    controls.enabled = true;
+    renderScene.viewport = undefined;
+    renderScene.scissor = undefined;
     let previousTime;
     function draw(now) {
       const { clientWidth: width, clientHeight: height } = host;

@@ -12,6 +12,7 @@
   let loadingApp;
   let preferences;
   let active;
+  let hoverCard;
   let detailButton;
   let detailKey;
   let scheduled;
@@ -38,69 +39,83 @@
     app?.stop();
     active.overlay.remove();
     active.thumbnail.classList.remove("roxol-3d-parent");
-    if (!active.hover) setDetailToggle(false);
+    setDetailToggle(false);
     active = undefined;
   }
 
-  async function preview(target, thumbnail, hover) {
-    if (!preferences?.enabled || !preferences.marketplace3D || (hover && !preferences.marketplace3DHover)) return;
+  function loadApp() {
+    loadingApp ??= import(chrome.runtime.getURL("content/marketplace_3d_renderer.mjs"))
+      .then((module) => { app = module; return module; })
+      .catch((error) => { loadingApp = undefined; throw error; });
+    return loadingApp;
+  }
+
+  function clearHover() {
+    hoverCard = undefined;
+    app?.hoverPreview.stop();
+  }
+
+  async function preview(target, thumbnail) {
+    if (!preferences?.enabled || !preferences.marketplace3D) return;
     if (active?.thumbnail === thumbnail && active.key === keyOf(target)) return;
+    clearHover();
     clearPreview();
     const abort = new AbortController();
     const overlay = document.createElement("div");
-    overlay.className = `roxol-3d-overlay ${hover ? "roxol-3d-hover" : "roxol-3d-detail"}`;
+    overlay.className = "roxol-3d-overlay roxol-3d-detail";
     const status = document.createElement("span");
     status.className = "roxol-3d-status";
-    if (!hover) status.setAttribute("role", "status");
+    status.setAttribute("role", "status");
     status.textContent = "Loading 3D…";
     const viewport = document.createElement("div");
     viewport.className = "roxol-3d-viewport";
     overlay.append(viewport, status);
     thumbnail.classList.add("roxol-3d-parent");
     thumbnail.append(overlay);
-    active = { abort, overlay, thumbnail, hover, key: keyOf(target) };
-    if (!hover) setDetailToggle(true);
+    active = { abort, overlay, thumbnail, key: keyOf(target) };
+    setDetailToggle(true);
     try {
-      loadingApp ??= import(chrome.runtime.getURL("content/marketplace_3d_renderer.mjs"))
-        .then((module) => { app = module; return module; })
-        .catch((error) => { loadingApp = undefined; throw error; });
-      const renderer = await loadingApp;
+      const renderer = await loadApp();
       if (abort.signal.aborted) return;
-      const rotate = await renderer.show(target, viewport, { signal: abort.signal, hover });
+      const rotate = await renderer.show(target, viewport, { signal: abort.signal });
       if (abort.signal.aborted) return;
       status.remove();
       overlay.classList.add("roxol-3d-ready");
-      if (!hover) {
-        const left = button("↶");
-        const right = button("↷");
-        left.setAttribute("aria-label", "Rotate avatar left");
-        right.setAttribute("aria-label", "Rotate avatar right");
-        left.addEventListener("click", () => rotate(-Math.PI / 8));
-        right.addEventListener("click", () => rotate(Math.PI / 8));
-        const controls = document.createElement("div");
-        controls.className = "roxol-3d-controls";
-        controls.append(left, right);
-        overlay.append(controls);
-      }
+      const left = button("↶");
+      const right = button("↷");
+      left.setAttribute("aria-label", "Rotate avatar left");
+      right.setAttribute("aria-label", "Rotate avatar right");
+      left.addEventListener("click", () => rotate(-Math.PI / 8));
+      right.addEventListener("click", () => rotate(Math.PI / 8));
+      const controls = document.createElement("div");
+      controls.className = "roxol-3d-controls";
+      controls.append(left, right);
+      overlay.append(controls);
     } catch (error) {
       if (abort.signal.aborted) return;
       console.warn("Roxol 3D preview failed", error);
-      if (hover) clearPreview();
-      else status.textContent = "3D preview unavailable";
+      status.textContent = "3D preview unavailable";
     }
   }
 
   function cardPreview(event) {
     if (!["catalog", "detail"].includes(routeOf(location.href)?.page) ||
         !preferences?.enabled || !preferences.marketplace3D || !preferences.marketplace3DHover ||
-        active?.hover === false || event.pointerType === "touch") return;
-    const thumbnail = event.target.closest?.(thumbSelector);
-    if (!thumbnail || thumbnail.contains(event.relatedTarget)) return;
+        active || event.pointerType === "touch") return;
+    const thumbnail = event.target.closest?.(".item-card-thumb-container") || event.target.closest?.(thumbSelector);
+    if (!thumbnail || thumbnail === hoverCard || thumbnail.contains(event.relatedTarget)) return;
     const card = thumbnail.closest(cardSelector);
     const anchor = thumbnail.closest("a[href]") || card?.closest("a[href]") ||
       card?.querySelector("a[href*='/catalog/'], a[href*='/bundles/']");
     const route = anchor?.origin === location.origin && routeOf(anchor.href);
-    if (route?.page === "detail") void preview(route, thumbnail, true);
+    if (route?.page !== "detail") return;
+    clearHover();
+    hoverCard = thumbnail;
+    void loadApp().then((renderer) => {
+      if (hoverCard === thumbnail) return renderer.hoverPreview.enter(thumbnail, anchor.href, route);
+    }).catch(() => {
+      if (hoverCard === thumbnail) clearHover();
+    });
   }
 
   function refresh() {
@@ -109,12 +124,12 @@
     const allowed = preferences?.enabled && preferences.marketplace3D &&
       (route?.page === "catalog" || route?.page === "detail");
     const key = allowed && route.page === "detail" ? keyOf(route) : undefined;
-    if (active && (!allowed || !active.thumbnail.isConnected ||
-        (active.hover ? !preferences.marketplace3DHover : active.key !== key))) clearPreview();
+    if (active && (!allowed || !active.thumbnail.isConnected || active.key !== key)) clearPreview();
+    if (hoverCard && (!allowed || !preferences.marketplace3DHover || !hoverCard.isConnected)) clearHover();
     const thumbnail = key && document.querySelector(detailSelector);
     const container = key && document.querySelector(buttonSelector);
     if (detailKey === key && detailButton?.isConnected && detailButton.parentElement === container) return;
-    if (active?.hover === false) clearPreview();
+    if (active) clearPreview();
     detailButton?.remove();
     detailButton = undefined;
     detailKey = key;
@@ -128,8 +143,8 @@
     toggle.append(svg);
     toggle.addEventListener("click", (event) => {
       event.preventDefault();
-      if (active?.hover === false) clearPreview();
-      else void preview(route, thumbnail, false);
+      if (active) clearPreview();
+      else void preview(route, thumbnail);
     });
     detailButton = toggle;
     setDetailToggle(false);
@@ -142,8 +157,9 @@
 
   document.addEventListener("pointerover", cardPreview);
   document.addEventListener("pointerout", (event) => {
-    if (active?.hover && active.thumbnail.contains(event.target) && !active.thumbnail.contains(event.relatedTarget)) {
-      clearPreview();
+    if (hoverCard?.contains(event.target) && !hoverCard.contains(event.relatedTarget) &&
+        !app?.hoverPreview.isRotateButton(event.relatedTarget)) {
+      clearHover();
     }
   });
   window.addEventListener("popstate", scheduleRefresh);
