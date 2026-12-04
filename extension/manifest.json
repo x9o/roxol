@@ -36,6 +36,8 @@
     "https://inventory.roblox.com/*",
     "https://trades.roblox.com/*",
     "https://thumbnails.roblox.com/*",
+    "https://avatar.roblox.com/*",
+    "https://assetdelivery.roblox.com/*",
     "https://api.rolimons.com/*",
     "https://www.rolimons.com/*",
     "https://routility.io/*",
@@ -102,15 +104,20 @@
         "content/market_ui.js",
         "content/overpay_ui.js",
         "content/trade_history.js",
-        "content/market_pages.js"
+        "content/market_pages.js",
+        "content/marketplace_3d.js"
       ],
-      "css": ["content/market.css"],
+      "css": ["content/market.css", "content/marketplace_3d.css"],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
       "resources": ["assets/rolimons.png", "assets/routility.svg", "assets/robux.png", "assets/roliBadges/*.svg"],
+      "matches": ["https://www.roblox.com/*"]
+    },
+    {
+      "resources": ["content/marketplace_3d_renderer.mjs", "vendor/roavatar/renderer.mjs", "vendor/roavatar/RigR6.rbxm", "vendor/roavatar/RigR15.rbxm"],
       "matches": ["https://www.roblox.com/*"]
     }
   ]

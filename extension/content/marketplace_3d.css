@@ -1,0 +1,88 @@
+.roxol-3d-parent {
+  position: relative;
+}
+
+.roxol-3d-overlay,
+.roxol-3d-viewport {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.roxol-3d-overlay {
+  z-index: 2;
+  color: var(--color-content-emphasis, inherit);
+}
+
+.roxol-3d-ready {
+  background: var(--color-surface-200, Canvas);
+  color: var(--color-content-emphasis, CanvasText);
+}
+
+.roxol-3d-hover {
+  pointer-events: none;
+}
+
+.roxol-3d-detail canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.roxol-3d-detail canvas:active {
+  cursor: grabbing;
+}
+
+.roxol-3d-status,
+.roxol-3d-controls {
+  position: absolute;
+  z-index: 3;
+}
+
+.roxol-3d-status {
+  inset: 8px auto auto 8px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: Canvas;
+  color: CanvasText;
+  font-size: 12px;
+}
+
+.roxol-3d-toggle svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin-inline: auto;
+  fill: currentColor;
+}
+
+.thumbnail-ui-container:has(.roxol-3d-toggle) .bottom-align-container {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.thumbnail-ui-container:has(.roxol-3d-toggle) button {
+  pointer-events: auto;
+}
+
+.thumbnail-button-container:has(> .roxol-3d-toggle[aria-pressed="true"]) > :not(.roxol-3d-toggle) {
+  display: none;
+}
+
+.roxol-3d-controls {
+  inset: auto auto 8px 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.roxol-3d-button {
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 6px;
+  background: Canvas;
+  color: CanvasText;
+  cursor: pointer;
+  white-space: nowrap;
+}

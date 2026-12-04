@@ -27,7 +27,7 @@ RoxolPreferences.watch((next) => {
   preferences = next;
   for (const control of controls) {
     renderControl(control);
-    control.disabled = !loaded;
+    control.disabled = !loaded || (control.name === "marketplace3DHover" && !next.marketplace3D);
   }
   for (const group of groups) group.disabled = !next.enabled;
   testNotification.disabled = !loaded;

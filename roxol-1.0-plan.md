@@ -193,6 +193,13 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Verify search and multi-equip with an Avatar Editor fixture in Edge at desktop and narrow widths.
 - [ ] Verify search placement and outfit saving in a signed-in Roblox session.
 
+## Extension Marketplace 3D previews
+
+- [x] Port RoValra's 3D item-page renderer and hover try-on with popup switches.
+- [x] Use RoValra's 3D and close icons in Roblox's thumbnail controls.
+- [x] Verify item rendering, rotation, hover, and popup switches in Edge.
+- [ ] Verify outfit rendering with a signed-in Roblox account and protected avatar meshes.
+
 ## Development order
 
 1. Update existing MCP tools and deterministic analytics.

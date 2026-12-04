@@ -7,6 +7,8 @@ const RoxolPreferences = (() => {
     itemIndicators: true,
     itemSales: true,
     itemOverpay: true,
+    marketplace3D: true,
+    marketplace3DHover: true,
     tradeComparisons: true,
     tradeRoUtilityComparisons: true,
     tradeItems: true,
