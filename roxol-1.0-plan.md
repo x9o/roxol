@@ -67,6 +67,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Evaluate inbound trades on the terms shown or stated, treat omitted Robux as zero, and remove the missing-Robux threshold workflow. Refresh both installable skill packages.
 - [x] Reuse bundled trade and community evidence, choose follow-up tools by the question that could change the decision, and stop when the verdict or offer is stable. Refresh both installable skill packages.
 - [x] Quote Rolimon’s demand ratings verbatim in inbound verdicts and use direct wording for attributed community demand. Refresh the inbound skill ZIP.
+- [x] Apply the approved output changes to the inbound and outbound skills. Require direct, linked reasons and targeted tool use, reserve FAIR for genuinely balanced trades, move copy history to a final warning without changing the verdict, and add verdict emojis and optional OP charts in ChatGPT web. Refresh both skill ZIPs.
 - [x] Show the closest verified trades and explain why they change the inbound verdict when it differs from the listed Value comparison. Refresh the inbound skill ZIP.
 - [x] Support up to 40 conversations per standalone discussion search while keeping the default at 10.
   - [x] Resolve `Classic Fedora` to asset `1029025` and search its nickname, official name, and acronym.
