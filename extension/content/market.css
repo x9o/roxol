@@ -339,34 +339,11 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-/* Let the paginated inventory grow through Roblox's grid and tile wrappers. */
-.trade-inventory-panel:has(.roxol-card:not([hidden])),
-.trade-inventory-panel :has(.roxol-card:not([hidden])) {
-  height: auto;
-  max-height: none;
-  overflow: visible;
-  grid-auto-rows: auto;
-}
-
-.trade-inventory-panel
-  :is(.hlist, .item-cards, .item-cards-stackable):has(.roxol-card:not([hidden])) {
-  grid-template-rows: none;
-  align-content: start;
-  row-gap: 12px;
-}
-
-.trade-inventory-panel .roxol-card .roxol-item-value,
-.roxol-offer-card .roxol-item-value {
-  min-inline-size: 0;
-}
-
-.trade-inventory-panel .roxol-card .roxol-value-with-link,
 .roxol-offer-card .roxol-value-with-link {
   min-inline-size: 0;
   white-space: normal;
 }
 
-.trade-inventory-panel .roxol-card .roxol-value-link,
 .roxol-offer-card .roxol-value-link { flex: none; }
 
 .trade-request-window-offer
@@ -392,14 +369,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
+  min-inline-size: 0;
   max-inline-size: 100%;
 }
 
-:is(.trade-inventory-panel .roxol-card, .roxol-offer-card) .roxol-item-value .roxol-metric {
+.roxol-offer-card .roxol-item-value .roxol-metric {
   flex-wrap: nowrap;
   align-items: center;
 }
-:is(.trade-inventory-panel .roxol-card, .roxol-offer-card) .roxol-item-value dt { flex: none; }
+.roxol-offer-card .roxol-item-value dt { flex: none; }
 .roxol-offer-card > .roxol-card-overlay {
   position: static;
   display: flex;

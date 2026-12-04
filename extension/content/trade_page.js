@@ -546,7 +546,7 @@
       const slot = item.inlineControls ? card.querySelector(".trade-request-item:not(.blank-item, .draggable-border)") : null;
       const widget = ui.mountCard(slot || card, item, {
         priceIsRap: true, linkValue: true, inlineControls: item.inlineControls,
-        showValue: preferences.tradeItems, indicators: preferences.tradeItems,
+        showValue: preferences.tradeItems && !card.matches(pickerCard), indicators: preferences.tradeItems,
         sales: preferences.tradeItems, projected: preferences.tradeProjected,
       });
       if (widget) widgets.set(card, { widget, signature: JSON.stringify(item) });
@@ -574,13 +574,14 @@
     const offers = next.isForm ? formOffers(next.offers) : detailOffers(next);
     if (!next.isForm && next.id && next.offers.length &&
         (!selection.previous || offers || selection.previous.id === next.id)) priorDetail = next;
-    const cards = [...(offers?.flatMap((offer) => offer.cards) ?? []), ...next.picker];
+    const offerCards = offers?.flatMap((offer) => offer.cards) ?? [];
+    const cards = [...offerCards, ...next.picker];
     const prices = offers?.flatMap((offer) => offer.prices) ?? [];
     loadMetadata([...cards, ...prices]);
     const showCardUtility = preferences.tradeItems && preferences.tradeRoUtilityItems;
     const showOfferUtility = preferences.tradeComparisons && preferences.tradeRoUtilityComparisons;
     const utilityPrices = showCardUtility || showOfferUtility
-      ? loadUtilityQuote([...(showCardUtility ? cards : []), ...(showOfferUtility ? prices : [])])
+      ? loadUtilityQuote([...(showCardUtility ? offerCards : []), ...(showOfferUtility ? prices : [])])
       : null;
     renderCards(cards, showCardUtility ? utilityPrices : null);
     if (preferences.tradeComparisons) {
