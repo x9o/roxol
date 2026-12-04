@@ -58,6 +58,17 @@
           <label class="preference-row">Projected warnings <input type="checkbox" role="switch" name="tradeProjected" disabled /></label>
         </fieldset>
 
+        <fieldset data-feature>
+          <legend>Trade notifications</legend>
+          <label class="preference-row">Inbound trades <input type="checkbox" role="switch" name="notifyInbound" disabled /></label>
+          <label class="preference-row">Declined outbound trades <input type="checkbox" role="switch" name="notifyDeclined" disabled /></label>
+          <label class="preference-row">Completed trades <input type="checkbox" role="switch" name="notifyCompleted" disabled /></label>
+          <div class="preference-row">
+            <button class="roxol-button" type="button" id="test-notification" disabled>Send test notification</button>
+          </div>
+          <p id="notification-status" role="status" hidden></p>
+        </fieldset>
+
         <fieldset data-feature aria-describedby="history-source">
           <legend>Trade history</legend>
           <p id="history-source">Marketplace &rsaquo; View trades</p>

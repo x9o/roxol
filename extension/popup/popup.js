@@ -3,6 +3,8 @@ const controls = [...form.querySelectorAll("select, input[type=checkbox]")];
 const groups = form.querySelectorAll("[data-feature]");
 const settingsStatus = document.querySelector("#settings-status");
 const pageStatus = document.querySelector("#page-status");
+const notificationStatus = document.querySelector("#notification-status");
+const testNotification = document.querySelector("#test-notification");
 let preferences;
 let onTrades = false;
 
@@ -28,10 +30,42 @@ RoxolPreferences.watch((next) => {
     control.disabled = !loaded;
   }
   for (const group of groups) group.disabled = !next.enabled;
+  testNotification.disabled = !loaded;
   renderPageStatus();
 }, () => {
   loaded = false;
   showSettingsError("Roxol couldn't load your preferences.");
+});
+
+function showNotificationStatus(message) {
+  notificationStatus.hidden = !message;
+  notificationStatus.textContent = message;
+}
+
+const notificationsBlocked = "Desktop notifications are blocked in this browser.";
+void chrome.notifications.getPermissionLevel().then((permission) => {
+  if (permission !== "granted") showNotificationStatus(notificationsBlocked);
+}).catch(() => {});
+
+testNotification.addEventListener("click", async () => {
+  testNotification.disabled = true;
+  try {
+    if (await chrome.notifications.getPermissionLevel() !== "granted") {
+      showNotificationStatus(notificationsBlocked);
+      return;
+    }
+    await chrome.notifications.create("roxol-trade-test", {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("assets/roxol-128.png"),
+      title: "Roxol trade notifications",
+      message: "Your test notification is ready.",
+    });
+    showNotificationStatus("Test notification sent.");
+  } catch {
+    showNotificationStatus("Roxol couldn't send a test notification.");
+  } finally {
+    testNotification.disabled = !loaded;
+  }
 });
 
 form.addEventListener("change", async ({ target: control }) => {

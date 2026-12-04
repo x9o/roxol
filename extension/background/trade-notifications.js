@@ -1,0 +1,211 @@
+const RoxolTradeNotifications = (() => {
+  const alarmName = "roxol-trade-notifications";
+  const stateKey = "roxolTradeNotificationState";
+  const cancellationKey = "roxolTradeCancellations";
+  const maxAge = 5 * 60_000;
+  const categories = {
+    inbound: { setting: "notifyInbound", tab: "Inbound", title: (name) => `Trade from ${name}` },
+    inactive: { setting: "notifyDeclined", tab: "Inactive", title: (name) => `Trade to ${name} declined` },
+    completed: { setting: "notifyCompleted", tab: "Completed", title: (name) => `Trade with ${name} completed` },
+  };
+  const settingsKeys = ["enabled", ...Object.values(categories).map(({ setting }) => setting)];
+  const enabled = (settings, category) => settings.enabled !== false && settings[categories[category].setting] === true;
+  const notificationId = (accountId, category, tradeId) => `roxol-trade:${accountId}:${category}:${tradeId}`;
+
+  function recentTrade(trade, category, since, now) {
+    const timestamp = category === "inbound"
+      ? trade.created ?? trade.createdAt
+      : trade.completed ?? trade.completedAt ?? trade.updated ?? trade.updatedAt;
+    if (timestamp == null) return category !== "inbound";
+    const numeric = typeof timestamp === "number" || /^\d+(?:\.\d+)?$/.test(timestamp);
+    const time = numeric ? Number(timestamp) * (Number(timestamp) < 10_000_000_000 ? 1000 : 1) : Date.parse(timestamp);
+    return Number.isFinite(time) && time >= Math.max(since - 5000, now - maxAge) && time <= now + 5000;
+  }
+
+  function start({ requestPrivateRoblox, readAccount, fetchTrade }) {
+    const storage = chrome.storage.local;
+    let work = Promise.resolve();
+    let cancellationWrites = Promise.resolve();
+
+    function enqueue(action) {
+      work = work.then(action).catch(() => {});
+    }
+
+    async function readList(category) {
+      const { response } = await requestPrivateRoblox(
+        `https://trades.roblox.com/v1/trades/${category}?limit=100&sortOrder=Desc`,
+      );
+      if (!response?.ok) return null;
+      const body = await response.json();
+      if (!Array.isArray(body?.data)) return null;
+      const rows = new Map();
+      for (const trade of body.data) {
+        const id = RoxolTargets.idOf(trade?.id);
+        if (id) rows.set(id, trade);
+      }
+      return rows;
+    }
+
+    async function snapshot(category, previous, now) {
+      const rows = await readList(category);
+      if (!rows) return null;
+      const outbound = category === "inactive" ? await readList("outbound") : null;
+      if (category === "inactive" && !outbound) return null;
+
+      // After a long gap, seed the lists again so old trades don't flood the desktop.
+      const baseline = previous && now - previous.checkedAt <= maxAge ? previous : null;
+      const since = baseline?.since ?? now;
+      const seen = new Set(baseline?.seen);
+      const pending = (previous?.pending ?? []).filter((trade) => trade.detectedAt > now - maxAge);
+      if (baseline) {
+        for (const [id, trade] of rows) {
+          if (seen.has(id) || pending.some((entry) => entry.id === id) ||
+              !recentTrade(trade, category, since, Date.now())) continue;
+          // Inactive also contains expired, countered, and canceled trades.
+          if (category === "inactive" && (trade.status !== "Declined" || !baseline.outbound?.[id])) continue;
+          const name = trade.user?.displayName || trade.user?.name || "a Roblox trader";
+          pending.push({ id, name, detectedAt: now });
+        }
+      }
+      const next = { checkedAt: now, since, pending, seen: [...new Set([...rows.keys(), ...seen])].slice(0, 300) };
+      if (outbound) {
+        const earlier = Object.entries(baseline?.outbound ?? {}).filter(([id, time]) => !rows.has(id) && time > now - maxAge);
+        next.outbound = Object.fromEntries([...outbound.keys()].map((id) => [id, now])
+          .concat(earlier.filter(([id]) => !outbound.has(id))).slice(0, 300));
+      }
+      return next;
+    }
+
+    async function tradeSummary(tradeId, accountId) {
+      const offers = await fetchTrade(tradeId, accountId);
+      if (!Array.isArray(offers) || !offers.every(({ items }) => Array.isArray(items))) return null;
+      const feed = await RoxolPublicMarket.readItemFeed();
+      if (!feed) return null;
+      const totals = offers.map(({ items, robux }, side) => {
+        const prices = items.map(({ target, rap }) => {
+          const item = target && feed.get(RoxolTargets.keyOf(target));
+          return item?.value ?? item?.fallbackValue ?? item?.rap ?? rap;
+        });
+        if (robux == null || prices.some((price) => price == null)) return null;
+        return prices.reduce((sum, price) => sum + BigInt(price), BigInt(side === 0 ? robux : RoxolTrades.netRobux(robux)));
+      });
+      const [give, receive] = totals;
+      if (give == null || receive == null) return null;
+      const change = receive - give;
+      const delta = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" }).format(change);
+      return `Value ${delta} · Give ${give.toLocaleString()} · Get ${receive.toLocaleString()}`;
+    }
+
+    async function poll() {
+      const settings = await storage.get([...settingsKeys, stateKey]);
+      const active = Object.keys(categories).filter((category) => enabled(settings, category));
+      if (!active.length || await chrome.notifications.getPermissionLevel() !== "granted") return;
+      const account = await readAccount();
+      if (account.status !== "signed-in") return;
+      const saved = settings[stateKey];
+      const state = saved?.accountId === account.id ? saved : { accountId: account.id, categories: {} };
+      const now = Date.now();
+      let checked = false;
+      for (const category of active) {
+        const next = await snapshot(category, state.categories[category], now).catch(() => null);
+        if (!next) continue;
+        state.categories[category] = next;
+        checked = true;
+      }
+      if (!checked) return;
+      if ((await readAccount()).id !== account.id) return;
+      // Save the queue before delivery so a suspended worker can resume it.
+      await storage.set({ [stateKey]: state });
+      const withPending = active.filter((category) => state.categories[category]?.pending.length);
+      if (!withPending.length) return;
+      const visible = await chrome.notifications.getAll();
+      for (const category of withPending) {
+        const queue = state.categories[category].pending.filter((trade) => trade.detectedAt > Date.now() - maxAge);
+        state.categories[category].pending = queue;
+        for (const trade of queue.slice(0, 5)) {
+          if (!enabled(await storage.get(settingsKeys), category)) break;
+          const id = notificationId(account.id, category, trade.id);
+          if (!Object.hasOwn(visible, id) && !(await wasCanceled(category, trade.id))) {
+            const summary = await tradeSummary(trade.id, account.id).catch(() => null);
+            if (!enabled(await storage.get(settingsKeys), category)) break;
+            try {
+              if (!(await wasCanceled(category, trade.id))) {
+                await chrome.notifications.create(id, {
+                  type: "basic",
+                  iconUrl: chrome.runtime.getURL("assets/roxol-128.png"),
+                  title: categories[category].title(trade.name),
+                  message: summary ?? "Click to view this trade on Roblox.",
+                });
+              }
+            } catch {
+              continue;
+            }
+          }
+          queue.splice(queue.indexOf(trade), 1);
+          await storage.set({ [stateKey]: state });
+        }
+      }
+    }
+
+    async function wasCanceled(category, id) {
+      if (category !== "inactive") return false;
+      await cancellationWrites;
+      return Boolean((await storage.get(cancellationKey))[cancellationKey]?.[id]);
+    }
+
+    async function syncAlarm(reset = []) {
+      const settings = await storage.get([...settingsKeys, stateKey]);
+      const active = Object.keys(categories).filter((category) => enabled(settings, category));
+      const state = settings[stateKey];
+      if (state) {
+        for (const category of Object.keys(state.categories)) {
+          if (!active.includes(category) || reset.includes(category)) delete state.categories[category];
+        }
+        await storage.set({ [stateKey]: state });
+      }
+      if (!active.length) {
+        await chrome.alarms.clear(alarmName);
+        return;
+      }
+      if (!await chrome.alarms.get(alarmName)) await chrome.alarms.create(alarmName, { periodInMinutes: 0.5 });
+      await poll();
+    }
+
+    chrome.runtime.onInstalled.addListener(() => enqueue(() => syncAlarm()));
+    chrome.runtime.onStartup.addListener(() => enqueue(() => syncAlarm()));
+    chrome.alarms.onAlarm.addListener(({ name }) => {
+      if (name === alarmName) enqueue(poll);
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !settingsKeys.some((key) => Object.hasOwn(changes, key))) return;
+      const reset = Object.entries(categories).filter(([, { setting }]) =>
+        changes.enabled?.newValue === false || (Object.hasOwn(changes, setting) && changes[setting].newValue !== true),
+      ).map(([category]) => category);
+      enqueue(() => syncAlarm(reset));
+    });
+
+    // Record successful native cancellations without wrapping or changing Roblox's requests.
+    chrome.webRequest.onCompleted.addListener(({ method, url, statusCode, initiator }) => {
+      if (method !== "POST" || statusCode < 200 || statusCode >= 300 || initiator !== "https://www.roblox.com") return;
+      const id = /^\/v[12]\/trades\/([1-9]\d{0,19})\/decline\/?$/.exec(new URL(url).pathname)?.[1];
+      if (!id) return;
+      cancellationWrites = cancellationWrites.then(async () => {
+        if (!enabled(await storage.get(["enabled", "notifyDeclined"]), "inactive")) return;
+        const saved = (await storage.get(cancellationKey))[cancellationKey];
+        const now = Date.now();
+        const recent = Object.entries(saved ?? {}).filter(([, time]) => time > now - maxAge * 2);
+        await storage.set({ [cancellationKey]: Object.fromEntries([...recent, [id, now]]) });
+      }).catch(() => {});
+    }, { urls: ["https://trades.roblox.com/v1/trades/*/decline*", "https://trades.roblox.com/v2/trades/*/decline*"] });
+
+    chrome.notifications.onClicked.addListener((id) => {
+      const match = /^roxol-trade:[1-9]\d*:(inbound|inactive|completed):([1-9]\d*)$/.exec(id);
+      if (!match) return;
+      const [, category, tradeId] = match;
+      void chrome.tabs.create({ url: `${ROBLOX_TRADES_URL}?tab=${categories[category].tab}&roxolTrade=${tradeId}` })
+        .then(() => chrome.notifications.clear(id)).catch(() => {});
+    });
+  }
+
+  return { start };
+})();

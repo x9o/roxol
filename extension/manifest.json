@@ -26,8 +26,9 @@
   "background": {
     "service_worker": "background/background.js"
   },
-  "permissions": ["storage"],
+  "permissions": ["storage", "alarms", "notifications", "webRequest"],
   "host_permissions": [
+    "https://www.roblox.com/*",
     "https://users.roblox.com/*",
     "https://catalog.roblox.com/*",
     "https://economy.roblox.com/*",

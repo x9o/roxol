@@ -12,6 +12,9 @@ const RoxolPreferences = (() => {
     tradeItems: true,
     tradeRoUtilityItems: true,
     tradeProjected: true,
+    notifyInbound: false,
+    notifyDeclined: false,
+    notifyCompleted: false,
     historyCards: true,
     historyStats: true,
   });

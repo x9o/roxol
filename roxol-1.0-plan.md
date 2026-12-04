@@ -178,6 +178,14 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 - [x] Let RoUtility trade-ad scans use the per-request timeout for each page and preserve completed pages when a request times out.
 - [ ] Measure end-to-end latency again as new data sources and analytics are added.
 
+## Extension trade notifications
+
+- [x] Port Nevos's opt-in desktop alerts for inbound, declined outbound, and completed trades. Add a test notification in Roxol settings.
+- [x] Seed trade lists on first use, persist deduplication across worker restarts, and suppress alerts for cancellations made in the same browser.
+- [x] Open the corresponding Roblox Trades tab from an alert and select the trade when its row is loaded.
+- [x] Verify notification delivery with fixtures and check the settings at desktop and narrow widths in Edge.
+- [ ] Verify alert delivery from actual trade activity in a signed-in Roblox session.
+
 ## Development order
 
 1. Update existing MCP tools and deterministic analytics.

@@ -46,5 +46,9 @@ const RoxolTrades = (() => {
       !card.parentElement.closest(selector) && !card.matches(".blank-item, .draggable-border"));
   }
 
-  return { tradeRow, selectedRow, detailOffer, requestOffer, detailCard, requestCard, pickerCard, itemOf, tradeOf, cardsIn };
+  function netRobux(gross) {
+    return gross == null ? null : Math.round(gross * 0.7);
+  }
+
+  return { tradeRow, selectedRow, detailOffer, requestOffer, detailCard, requestCard, pickerCard, itemOf, tradeOf, cardsIn, netRobux };
 })();

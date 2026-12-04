@@ -11,7 +11,7 @@
 
   const { idOf, amount, routeOf, keyOf, cardCopy, cardTarget } = RoxolTargets;
   if (routeOf(location.href)?.page !== "trades") return;
-  const { tradeRow, selectedRow, detailOffer, requestOffer, detailCard, requestCard, pickerCard, cardsIn } = RoxolTrades;
+  const { tradeRow, selectedRow, detailOffer, requestOffer, detailCard, requestCard, pickerCard, cardsIn, netRobux } = RoxolTrades;
   const ui = RoxolMarketUI;
   const nativeSelector = `.trade-row-list, ${detailOffer}, ${requestOffer}, .trade-inventory-panel`;
   const signed = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero" });
@@ -32,6 +32,9 @@
   let preferences;
   let tradeRetryTimer;
   let tradeRetryAt;
+  let linkedTrade = tradesListPath.test(location.pathname)
+    ? idOf(new URLSearchParams(location.search).get("roxolTrade")) : null;
+  let linkedTradeTimeout;
 
   function nativeData(node) {
     let data;
@@ -43,6 +46,25 @@
     node.dispatchEvent(new Event("roxol:read-native-trade", { bubbles: true }));
     node.removeEventListener("roxol:native-trade", read);
     return data;
+  }
+
+  function selectLinkedTrade() {
+    if (!linkedTrade) return;
+    const row = [...document.querySelectorAll(tradeRow)].find((node) => idOf(nativeData(node)) === linkedTrade);
+    if (!row) return;
+    stopLinkedTrade();
+    row.scrollIntoView({ block: "nearest" });
+    if (!row.matches(selectedRow)) row.click();
+  }
+
+  function stopLinkedTrade() {
+    linkedTrade = null;
+    clearTimeout(linkedTradeTimeout);
+    document.removeEventListener("click", cancelLinkedTrade, true);
+  }
+
+  function cancelLinkedTrade(event) {
+    if (event.isTrusted) stopLinkedTrade();
   }
 
   function nativeAmount(text) {
@@ -248,10 +270,6 @@
         ? (hasInput ? netRobux(gross) : net === undefined ? 0 : net)
         : (hasInput ? gross : net === undefined || net === 0 ? 0 : null),
     }));
-  }
-
-  function netRobux(gross) {
-    return gross == null ? null : Math.round(gross * 0.7);
   }
 
   function loadUtilityQuote(items) {
@@ -614,7 +632,10 @@
   }
 
   new MutationObserver((changes) => {
-    if (changes.some(touchesTrade)) scan();
+    if (changes.some(touchesTrade)) {
+      selectLinkedTrade();
+      scan();
+    }
   }).observe(document.body, {
     subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ["class", "hidden", "aria-hidden", "href", "value", "data-trade-id", "nrutradeid", "data-nte-trade-id", "data-collectibleiteminstanceid",
@@ -629,4 +650,10 @@
   }
   window.addEventListener("popstate", scan);
   window.navigation?.addEventListener("currententrychange", scan);
+  if (linkedTrade) {
+    // Leave later manual navigation alone if the linked row isn't in the first page.
+    document.addEventListener("click", cancelLinkedTrade, true);
+    linkedTradeTimeout = setTimeout(stopLinkedTrade, 15_000);
+    selectLinkedTrade();
+  }
 })();

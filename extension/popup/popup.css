@@ -125,4 +125,4 @@ input[role="switch"]:disabled { opacity: .55; }
   input[role="switch"]::before { content: none; }
 }
 
-#settings-status { font-size: .8125rem; }
+#settings-status, #notification-status { font-size: .8125rem; }
