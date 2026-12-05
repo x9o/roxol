@@ -168,10 +168,12 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
 5. Improve inventory-first outbound trading.
    - [x] Review the Grokbot trial against the existing MCP tools and document the implementation plan and replay criteria in the [outbound improvement tracker](roxol-outbound-improvement-plan.md).
    - [x] Document the inventory-first fallback in the outbound skill, refresh the ZIP, and measure the Morteamori fixture with cold and warm caches.
-   - [ ] Update and verify the outbound skill and ZIP against the new MCP mode when it ships.
+   - [x] Route the outbound skill and ZIP through the native inventory-first MCP mode when available.
+   - [ ] Replay the native MCP mode with the packaged skill.
    - [x] Add enriched inventory scans with stable pagination, discovery by known demand tier, and demand checks for exact receive baskets.
    - [x] Add inventory-first partner discovery, trader-side demand and direction filters, automatic receive baskets, and advertised basket fit checks.
    - [x] Update the outbound skill and ZIP to screen indexed proofs first and open images for cited, decision-changing, or conflicting proofs.
+   - [x] Default the outbound skill to a profit-first search and replay a positive listed-Value candidate separately from demand upgrades.
    - [ ] Refresh relevant ads, improve partial-result handling, and reduce proof review work.
    - [ ] Replay the Morteamori scenario and verify existing outbound modes with the packaged skill.
 

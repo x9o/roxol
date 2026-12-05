@@ -14,6 +14,8 @@ const verdant = "13241836994";
 const hp = "10159610478";
 const buxeration = "87983592197138";
 const artTie = "51353061";
+const gainItem = "90010";
+const gainOwner = "90011";
 const trader = "8438856968";
 const owfang = "2614289659";
 const kegt = "1506222980";
@@ -36,12 +38,14 @@ const items = {
   [hp]: itemRow("8-Bit HP Bar", "HP", 11500, 12000, 4),
   [buxeration]: itemRow("Lord of the Buxeration", "", 4600, 5000, 4),
   [artTie]: itemRow("Art Tie", "", 3671, -1, -1),
+  [gainItem]: itemRow("Fixture Profit Candidate", "", 14800, 16000, 4),
 };
 const inventories = {
   [trader]: { [bia]: ["11193381151"], [aura]: ["90001"] },
   [owfang]: { [silverthorn]: ["18654609664"], [headphones]: ["232349085870"] },
   [kegt]: { [pinstripe]: ["406110689957"], [verdant]: ["174316559482"] },
   [qwe]: { [hp]: ["160158772021"] },
+  [gainOwner]: { [gainItem]: ["90012"] },
 };
 
 test("baseline the Morteamori inventory-first fallback through MCP", async (t) => {
@@ -88,6 +92,7 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
       const owners = [silverthorn, pinstripe, hp].includes(assetId) ? [{ owner_id: "90002", uaid: "90003" }] : [];
       if (assetId === pinstripe) owners.push({ owner_id: kegt, uaid: inventories[kegt][pinstripe][0] });
       if (assetId === hp) owners.push({ owner_id: qwe, uaid: inventories[qwe][hp][0] });
+      if (assetId === gainItem) owners.push({ owner_id: gainOwner, uaid: inventories[gainOwner][gainItem][0] });
       const limit = Number(url.searchParams.get("limit"));
       return Response.json({ asset_id: assetId, page: 0, limit, total: owners.length, hasMore: false, uaids: owners });
     }
@@ -251,6 +256,15 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
   const traderAds = await call("search_trade_ads", { receiveDemand: ["Amazing"], tradeDirection: "downgrade" });
   assert.deepEqual(traderAds.records.map(({ userId }) => userId), [owfang]);
   assert.deepEqual(traderAds.records[0].traderDirectionTags, ["downgrade"]);
+
+  const profit = await discover({ receiveDemand: ["Amazing"], minOverpay: -3000, maxOverpay: -1 });
+  const profitableLeads = profit.partners.filter(({ candidates }) => candidates.length);
+  assert.deepEqual(profitableLeads.map(({ userId }) => userId), [gainOwner]);
+  const [gain] = profitableLeads[0].candidates;
+  assert.equal(gain.overpay, -2000);
+  assert.deepEqual(gain.give.items.map(({ id }) => id), [bia]);
+  assert.deepEqual(gain.receive.items.map(({ id }) => id), [gainItem]);
+  assert.ok(profitableLeads[0].candidates.every(({ overpay }) => overpay < 0));
 
   const enriched = (userId, args) => call("get_player_inventory", { userId, includeMarket: true, ...args });
   const mine = await enriched(trader);

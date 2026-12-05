@@ -2,7 +2,7 @@
 
 ## Outcome
 
-A request to upgrade or downgrade an inventory into High or Amazing demand can start with a Roblox username or user ID. Roxol scans public inventory, checks ad terms, and ranks proposals for manual review using item quality, OP, and comparable trades. Preserve target-first, named-partner, and supplied-shortlist workflows. Run a bounded scan on demand or through a separately requested schedule. Keep session-backed eligibility and hold checks for a later project.
+A request to upgrade or downgrade an inventory into High or Amazing demand can start with a Roblox username or user ID. By default, the outbound skill looks for a credible gain in the trade or a better-supported onward trade or resale. Roxol scans public inventory, checks ad terms, and ranks proposals for manual review. Preserve explicit user goals and target-first, named-partner, and supplied-shortlist workflows. Run a bounded scan on demand or through a separately requested schedule. Keep session-backed eligibility and hold checks for a later project.
 
 ## Current behavior
 
@@ -69,6 +69,7 @@ Use `automaticBaskets: true` and supply partner `ads` to seed the builder. Check
 ## Acceptance and verification
 
 - [x] Replay the reported Morteamori inventory using historical fixture data. Discover the 8k + 6k and 10k + 4k Amazing splits at zero Value OP and the 12k Amazing 1-for-1 at 2k Value OP without a target or exact receive basket. Verify the leading offers give BIA by itself, and strict receive demand excludes the ad with an unknown-demand add. Verify the exact-basket RAP-only add exception and that an unavailable inventory yields an ad-only basket without receive UAIDs.
+- [x] Run a separate profit-first scan in the Morteamori replay with a synthetic 16k receive item. Verify that it finds a 2k listed Value gain and excludes the even and paid-OP trades from that scan.
 - [ ] Replay stale ads, inventory 403s, proof 429s, and demand timeouts. Verify that a previously successful lookup can supply dated evidence and that healthy providers can still return results when another provider fails.
 - [ ] Verify regressions with `node tools/mcp/server.test.mjs`. Run `node tools/mcp/search-limiteds.test.mjs` for search changes and `npm.cmd test --prefix tools/mcp` for shared MCP changes. Use a focused public smoke check for newly used upstream behavior. The live market can return different partners than the replay fixture.
 - [ ] Compare with the recorded baseline. Verify that inventory-first needs no manual target seeding or per-add inventory calls, proof images are limited to the shortlist, and saved calls do not hide viable fixtures or source gaps. Log the timings and call counts from both runs.
