@@ -53,18 +53,23 @@ const RoxolDiscordProofSearch = (() => {
     });
   }
 
-  function createDiscordSearch(token, request = fetch, { source = channel, maxPages = 4,
+  function createDiscordPageReader(token, request = fetch, { source = channel,
     includeAttachments = true, includeContext = false, invalidResponse = "invalid_proof_response" } = {}) {
     const [, , guildId, sourceChannelId] = new URL(source).pathname.split("/");
     const endpoint = `https://discord.com/api/v9/guilds/${guildId}/messages/search`;
     let retryAt = 0;
 
-    async function readPage(term, offset, signal) {
+    return async function readPage(term, offset, signal, bounds) {
       const unavailable = (reason, httpStatus) => ({ status: "unavailable", reason, httpStatus });
       if (!token) return unavailable("no_discord_token");
-      if (retryAt > Date.now()) return unavailable("rate_limited", 429);
+      if (retryAt > Date.now()) return { ...unavailable("rate_limited", 429), retryAt };
       const query = new URLSearchParams({ channel_id: sourceChannelId, content: term, offset: String(offset),
         sort_by: "timestamp", sort_order: "desc" });
+      if (bounds) {
+        const firstId = (BigInt(bounds.from) - 1420070400000n) << 22n;
+        if (firstId > 0n) query.set("min_id", String(firstId - 1n));
+        query.set("max_id", String((BigInt(bounds.before) - 1420070400000n) << 22n));
+      }
       let httpStatus;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -81,9 +86,15 @@ const RoxolDiscordProofSearch = (() => {
             }
             void response.body?.cancel().catch(() => {});
             if (httpStatus >= 500 && attempt === 0) continue;
-            return unavailable(httpStatus === 429 ? "rate_limited" : "http_error", httpStatus);
+            return { ...unavailable(httpStatus === 429 ? "rate_limited" : "http_error", httpStatus),
+              ...(httpStatus === 429 && { retryAt }) };
           }
           const data = await response.json();
+          if (bounds && httpStatus === 202) {
+            const seconds = Number(data?.retry_after);
+            retryAt = Date.now() + (Number.isFinite(seconds) ? Math.max(seconds, 1) * 1000 : 1000);
+            return { ...unavailable("index_pending", httpStatus), retryAt };
+          }
           if (!Array.isArray(data?.messages) || !Number.isSafeInteger(data.total_results) || data.total_results < 0) {
             return unavailable(invalidResponse, httpStatus);
           }
@@ -94,8 +105,11 @@ const RoxolDiscordProofSearch = (() => {
             error instanceof SyntaxError ? invalidResponse : "request_failed", httpStatus);
         }
       }
-    }
+    };
+  }
 
+  function createDiscordSearch(token, request = fetch, { source = channel, maxPages = 4, ...options } = {}) {
+    const readPage = createDiscordPageReader(token, request, { source, ...options });
     return async (terms, onHit = () => {}) => {
       const signal = AbortSignal.timeout(20_000);
       const posts = new Map();
@@ -151,7 +165,8 @@ const RoxolDiscordProofSearch = (() => {
     });
   }
 
-  return { channel, discordAttachmentKey, createDiscordSearch, searchTerms, matchingPosts, discussionMessage };
+  return { channel, discordAttachmentKey, createDiscordPageReader, createDiscordSearch, searchTerms, matchingPosts,
+    discussionMessage, pageSize };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = RoxolDiscordProofSearch;

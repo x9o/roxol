@@ -3,9 +3,12 @@ import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { findItems } from "./data.mjs";
-import { readConversations } from "./discussion-conversations.mjs";
+import { rankConversations, readConversations } from "./discussion-conversations.mjs";
+import { createHistoricalDiscussionSearch } from "./historical-discussions.mjs";
 
-const { createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
+const { createDiscordPageReader, createDiscordSearch, matchingPosts, searchTerms } = discordSearch;
+const dayMs = 86_400_000;
+const firstDiscordDay = "2015-01-01";
 const discussionNicknameAssets = new Map([["classic fedora", "1029025"]]);
 const channelSources = [
   ["RoUtility", "lounge", "1417497445264265348/1515460098296778964", false],
@@ -40,17 +43,44 @@ export const itemDiscussionInput = z.strictObject({
   channel: z.enum([...new Set(activeChannelSources.map(({ channel }) => channel))]).optional()
     .describe("Search only this active Discord channel. Omit to search all active channels in scope."),
   limit: z.number().int().min(1).max(40).default(10).describe("Maximum distinct conversations to return."),
-}).refine(({ query, keyword }) => Boolean(query || keyword), "Provide an item query or a keyword.")
+  historical: z.boolean().optional().describe("Opt into resumable historical search. Defaults to the days window unless from is supplied."),
+  from: z.iso.date().refine((date) => date >= firstDiscordDay).optional().describe("Historical start date, inclusive, in UTC (YYYY-MM-DD)."),
+  before: z.iso.date().refine((date) => date >= firstDiscordDay).optional().describe("Historical end date, exclusive, in UTC (YYYY-MM-DD). Defaults to now."),
+  cursor: z.uuid().optional().describe("Resume a historical search using its nextCursor. Send the cursor by itself."),
+}).refine(({ query, keyword, cursor }) => Boolean(query || keyword || cursor), "Provide an item query, keyword, or historical cursor.")
+  .refine(({ cursor, query, keyword, aliases, community, channel, historical, from, before, days, limit }) =>
+    !cursor || (!query && !keyword && !aliases && !community && !channel && historical === undefined &&
+      !from && !before && days === 30 && limit === 10), "Send the historical cursor by itself.")
+  .refine(({ from, before, days }) => {
+    if (!from && !before) return true;
+    const now = Date.now();
+    const end = before ? Math.min(Date.parse(before), now) : now;
+    const start = from ? Date.parse(from) : end - days * dayMs;
+    return start >= Date.parse(firstDiscordDay) && start < end;
+  }, "Choose a historical start before the end and within Discord's history.")
   .refine(({ community, channel }) =>
   activeChannelSources.some((source) => (!community || source.community === community) && (!channel || source.channel === channel)),
   "Choose a channel in the selected community.");
 
-export async function getItemCommunityDiscussion({ query, keyword, aliases, days, community, channel, limit }, readDiscussions) {
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const scope = { days, since, limit, ...(community && { community }), ...(channel && { channel }) };
+export async function getItemCommunityDiscussion({
+  query, keyword, aliases, days, community, channel, limit, historical, from, before, cursor,
+}, readDiscussions) {
+  if (cursor) return readDiscussions({ cursor });
+  const now = Date.now();
+  const end = before ? Math.min(Date.parse(before), now) : now;
+  const start = from ? Date.parse(from) : end - days * dayMs;
+  const since = new Date(start).toISOString();
+  const scope = { ...(!from && { days }), since, limit, ...(community && { community }), ...(channel && { channel }) };
+  const bounds = historical || from || before ? { from: start, before: end } : null;
+  async function read(items, resolved) {
+    const summary = { ...(query && { query }), ...(keyword && { keyword }), scope, item: resolved };
+    const discussion = await readDiscussions({
+      items, keyword, community, channel, since, limit, withContext: true, bounds, summary,
+    });
+    return bounds ? discussion : { ...summary, ...discussion };
+  }
   if (!query) {
-    const discussion = await readDiscussions({ items: [], keyword, community, channel, since, limit, withContext: true });
-    return { keyword, scope, item: null, ...discussion };
+    return read([], null);
   }
   let lookup = await findItems({ query, exact: true, limit: 5 });
   const nicknameAsset = lookup.total === 0 ? discussionNicknameAssets.get(query.toLowerCase()) : undefined;
@@ -65,15 +95,11 @@ export async function getItemCommunityDiscussion({ query, keyword, aliases, days
     return { query, scope, status: lookup.status === "ok" ? "not_found" : "unavailable", itemSources: lookup.sources };
   }
 
-  const discussion = await readDiscussions({
-    items: [{
-      name: resolved?.name ?? query,
-      acronym: resolved?.acronym,
-      aliases: resolved && nicknameAsset ? [query, ...(aliases ?? [])] : aliases,
-    }],
-    keyword, community, channel, since, limit, withContext: true,
-  });
-  return { query, ...(keyword && { keyword }), scope, item: resolved ?? null, ...discussion };
+  return read([{
+    name: resolved?.name ?? query,
+    acronym: resolved?.acronym,
+    aliases: resolved && nicknameAsset ? [query, ...(aliases ?? [])] : aliases,
+  }], resolved ?? null);
 }
 
 function exactKeywordPattern(keyword) {
@@ -105,15 +131,28 @@ function paceSearchRequests(request, intervalMs) {
         }
         queue.nextRequestAt = Date.now() + intervalMs;
         const response = await request(url, options);
-        if (response.status !== 429) return response;
+        if (response.status !== 429) {
+          const resetAfter = response.headers.get("X-RateLimit-Reset-After");
+          if (response.headers.get("X-RateLimit-Remaining") === "0" && /^\d+(?:\.\d+)?$/.test(resetAfter ?? "")) {
+            queue.retryAt = Date.now() + Math.ceil(Number(resetAfter) * 1000);
+          }
+          return response;
+        }
         const header = response.headers.get("Retry-After");
+        const numericHeader = /^\d+(?:\.\d+)?$/.test(header ?? "");
+        const headerDate = numericHeader ? NaN : Date.parse(header);
+        const body = numericHeader || Number.isFinite(headerDate) ? null : await response.json().catch(() => null);
         const now = Date.now();
-        const retryAt = /^\d+(?:\.\d+)?$/.test(header ?? "") ? now + Math.ceil(Number(header) * 1000) : Date.parse(header);
-        queue.retryAt = Number.isFinite(retryAt) ? retryAt : now + 60_000;
-        if (response.headers.get("X-RateLimit-Global") === "true" || response.headers.get("X-RateLimit-Scope") === "global") {
+        const seconds = numericHeader ? Number(header) : body?.retry_after;
+        queue.retryAt = Number.isFinite(seconds) ? now + Math.ceil(Math.max(0, seconds) * 1000) :
+          Number.isFinite(headerDate) ? headerDate : now + 60_000;
+        if (body?.global === true || response.headers.get("X-RateLimit-Global") === "true" || response.headers.get("X-RateLimit-Scope") === "global") {
           globalRetryAt = Math.max(globalRetryAt, queue.retryAt);
         }
-        if (attempt === 1 || queue.retryAt - now > maxWaitMs) return response;
+        if (attempt === 1 || queue.retryAt - now > maxWaitMs) {
+          if (!response.bodyUsed) void response.body?.cancel().catch(() => {});
+          return new Response(null, { status: 429, headers: { "Retry-After": String(Math.max(0, queue.retryAt - now) / 1000) } });
+        }
         await response.body?.cancel();
       }
     });
@@ -123,7 +162,7 @@ function paceSearchRequests(request, intervalMs) {
 }
 
 export function createCommunityDiscussionClient(env = process.env, { request = fetch, enabled = true,
-  requestIntervalMs = 500 } = {}) {
+  requestIntervalMs = 500, historicalOptions } = {}) {
   const token = env.ROXOL_DISCORD_TOKEN?.trim();
   const pacedRequest = paceSearchRequests(request, requestIntervalMs);
   const searches = activeChannelSources.map((channelInfo) => ({
@@ -135,10 +174,16 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
       source: channelInfo.source, maxPages: 4, includeAttachments: false, includeContext: true,
       invalidResponse: "invalid_discussion_response",
     }),
+    historicalPage: createDiscordPageReader(token, pacedRequest, {
+      source: channelInfo.source, includeAttachments: false, includeContext: true,
+      invalidResponse: "invalid_discussion_response",
+    }),
     cache: new Map(),
   }));
+  const historical = createHistoricalDiscussionSearch(pacedRequest, token, historicalOptions);
 
-  return async ({ items, keyword, limit, community, channel, since, withContext = false }) => {
+  return async ({ items, keyword, limit, community, channel, since, withContext = false, cursor, bounds, summary }) => {
+    if (cursor) return historical.resume(cursor);
     const itemTerms = items.map(({ name, acronym, aliases = [] }) => searchTerms(name, acronym, ...aliases));
     const terms = keyword ? [keyword] : searchTerms(null, null, ...itemTerms.flat());
     const key = JSON.stringify([withContext, terms]);
@@ -146,6 +191,15 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
       !terms.length ? "no_item_search_terms" : null;
     const selected = searches.filter(({ channelInfo }) =>
       (!community || channelInfo.community === community) && (!channel || channelInfo.channel === channel));
+    const pattern = keyword && exactKeywordPattern(keyword);
+    const filterMatches = (records) => {
+      const keywordMatches = pattern ? records.filter(({ content }) => pattern.test(content ?? "")) : records;
+      return itemTerms.length ? matchingPosts(keywordMatches, itemTerms[0]) : keywordMatches;
+    };
+    if (bounds) {
+      return historical.start({ selected, terms, filterMatches, limit, bounds, summary, unavailable,
+        name: items[0]?.name ?? keyword });
+    }
     const results = await Promise.all(selected.map(({ search, searchWithContext, cache }) => unavailable
       ? { status: "unavailable", reason: unavailable, records: [] }
       : market.cached(cache, key) || market.remember(cache, key, (withContext ? searchWithContext : search)(terms), 80,
@@ -164,10 +218,8 @@ export function createCommunityDiscussionClient(env = process.env, { request = f
     const status = sources.some(({ status }) => status === "ok") ? "ok" : "unavailable";
     const partial = sources.some(({ status, partial }) => status !== "ok" || partial);
     if (withContext) {
-      const pattern = keyword && exactKeywordPattern(keyword);
-      const keywordMatches = pattern ? ordered.filter(({ content }) => pattern.test(content ?? "")) : ordered;
-      const matches = itemTerms.length ? matchingPosts(keywordMatches, itemTerms[0]) : keywordMatches;
-      const { conversations, coverage, posts, hasMore } = await readConversations(matches, limit, sources, pacedRequest, token);
+      const groups = rankConversations(filterMatches(ordered));
+      const { conversations, coverage, posts, hasMore } = await readConversations(groups, limit, sources, pacedRequest, token);
       return { status, partial: partial || conversations.some(({ contextStatus }) => contextStatus !== "ok"),
         items: [{ name: items[0]?.name ?? keyword, postIds: conversations.map(({ matchId }) => matchId), hasMore }],
         posts, sources, conversations, coverage };

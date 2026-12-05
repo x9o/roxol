@@ -72,13 +72,15 @@ function excerpt(message, source, sourceIndex) {
     ...(content.length > 480 && { contentTruncated: true }) };
 }
 
-export async function readConversations(matches, limit, sources, request, token) {
-  const groups = conversationGroups(matches).map(({ matches }) => ({
+export function rankConversations(matches) {
+  return conversationGroups(matches).map(({ matches }) => ({
     match: matches.toSorted((a, b) => relevance(b) - relevance(a) || compareMessages(b, a))[0],
     matchedPosts: matches.length,
   })).sort((a, b) => relevance(b.match) - relevance(a.match) || compareMessages(b.match, a.match));
+}
 
-  const signal = AbortSignal.timeout(25_000);
+export async function readConversations(groups, limit, sources, request, token, timeoutMs = 25_000) {
+  const signal = AbortSignal.timeout(timeoutMs);
   const conversations = await Promise.all(groups.slice(0, limit).map(async ({ match, matchedPosts }) => {
     const { source } = sources[match.source];
     const channelId = source.split("/").at(-1);

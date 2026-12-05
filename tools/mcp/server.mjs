@@ -72,6 +72,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     discussionInput, readDiscussions, { includeText: false });
   register("get_item_community_discussion",
     "Search Rolimon's Discord value-discussion and value-contributions by Roblox Limited name, acronym or ID, or by an exact word or phrase using keyword. Keyword alone skips item lookup. Pass both to find keyword matches that also mention the item. Supports aliases for item lookup, a time window, a channel, and a conversation limit. " +
+    "For historical research, set historical to true or supply UTC dates with from (inclusive) and before (exclusive). Each batch reports completedWindows and gaps. Pass historical.nextCursor by itself for more, including after batches without matches. If historical.retryAt is set, resume at or after that UTC time. Cursors expire after 30 minutes and on server restart. " +
     "Returns one representative match per conversation, the message it replies to when available, and nearby channel messages in chronological order. " +
     "Prefer exchanges about offers, how long traders have tried to move the item, and why they passed on deals. Use the context to distinguish trading experiences from personal taste or unexplained preferences. " +
     "Give sentiment from Rolimon’s #value-discussion and #value-contributions meaningful weight. These channels require regular status, so posters have some community experience. " +

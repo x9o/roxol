@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { tradeProofs } from "./data.mjs";
 import { comparableProofGroups, createFaceAliases, createNevosProofClient, loadProofs, proofRobux } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
-import { createCommunityDiscussionClient } from "./community-discussions.mjs";
+import { createCommunityDiscussionClient, getItemCommunityDiscussion } from "./community-discussions.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { createRoxolServer } from "./server.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
@@ -853,6 +853,17 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(largeDiscussion.conversations.length, 40);
   assert.equal(largeDiscussion.coverage.conversationCount, 40);
   assert.equal(largeDiscussion.items[0].hasMore, true);
+  const historicalDiscussion = await call(itemDiscussionTool, {
+    ...keywordScope, keyword: "fixture quota", limit: 1, historical: true,
+  });
+  const historicalCursor = historicalDiscussion.historical.nextCursor;
+  assert.ok(historicalCursor);
+  const continued = await call(itemDiscussionTool, { cursor: historicalCursor });
+  assert.equal(continued.keyword, "fixture quota");
+  assert.notEqual(continued.conversations[0].matchId, historicalDiscussion.conversations[0].matchId);
+  assert.equal((await client.callTool({
+    name: itemDiscussionTool, arguments: { cursor: historicalCursor, keyword: "OP" },
+  })).isError, true);
   assert.equal(largeDiscussion.partial, false);
   assert.equal((await client.callTool({
     name: itemDiscussionTool, arguments: { ...keywordScope, keyword: "fixture quota", limit: 41 },
@@ -1906,6 +1917,103 @@ test("standalone discussions page past repeated mentions, rank conversations, an
   assert.deepEqual(unavailable.historyIssue, { reason: "http_error", httpStatus: 403 });
   assert.deepEqual(result.coverage, { conversationCount: 10, distinctAuthors: 3,
     dateRange: { from: older.at(-1).timestamp, to: rejected.timestamp } });
+});
+
+test("historical discussion batches split dense UTC windows, drain matches, and scan past four pages", async () => {
+  const day = Date.parse("2026-01-20");
+  const nextDay = day + 86_400_000;
+  const end = nextDay + 86_400_000;
+  const epoch = 1420070400000;
+  const id = (time) => (BigInt(time - epoch) * (1n << 22n)).toString();
+  const channel_id = "495823320596480020";
+  const rows = new Map();
+  const row = (time, content = "OP") => {
+    const message = { id: id(time), channel_id, content, timestamp: new Date(time).toISOString() };
+    rows.set(message.id, message);
+    return message;
+  };
+  const newest = row(end - 120_000);
+  const second = row(end - 240_000);
+  const oldest = row(nextDay);
+  const outside = row(end);
+  const searchRequests = [];
+  const contextRequests = [];
+  const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
+    requestIntervalMs: 0, historicalOptions: { pagesPerBatch: 1 },
+    async request(input) {
+      const url = new URL(input);
+      if (!url.pathname.endsWith("/search")) {
+        const around = url.searchParams.get("around");
+        contextRequests.push(around);
+        return Response.json([rows.get(around)]);
+      }
+      const from = Number((BigInt(url.searchParams.get("min_id")) + 1n) >> 22n) + epoch;
+      const before = Number(BigInt(url.searchParams.get("max_id")) >> 22n) + epoch;
+      const offset = Number(url.searchParams.get("offset"));
+      searchRequests.push([from, before, offset]);
+      if (from === day && before === end) return Response.json({ total_results: 10001, messages: [[newest]] });
+      if (from === day) return Response.json({ total_results: 0, messages: [] });
+      const messages = offset === 0 ? [[newest], [second], [outside]] : offset === 125 ? [[oldest], [second]] : [];
+      return Response.json({ total_results: 126, messages });
+    },
+  });
+  let batch = await getItemCommunityDiscussion({
+    keyword: "OP", channel: "value-discussion", days: 30, limit: 1, from: "2026-01-20", before: "2026-01-22",
+  }, client);
+  assert.equal(batch.historical.pendingWindows, 2);
+  assert.deepEqual(batch.conversations, []);
+  assert.deepEqual(contextRequests, []);
+  const delivered = [];
+  const windows = [];
+  for (let step = 0; batch.historical.nextCursor && step < 9; step++) {
+    const cursor = batch.historical.nextCursor;
+    const results = await Promise.all([client({ cursor }), client({ cursor })]);
+    assert.deepEqual(results[0], results[1]);
+    [batch] = results;
+    delivered.push(...batch.conversations.map(({ matchId }) => matchId));
+    windows.push(...batch.historical.completedWindows);
+    assert.deepEqual(contextRequests, delivered);
+  }
+  assert.equal(batch.historical.nextCursor, undefined);
+  assert.equal(batch.partial, false);
+  assert.deepEqual(delivered, [newest.id, second.id, oldest.id]);
+  assert.deepEqual(searchRequests, [[day, end, 0], [nextDay, end, 0], [day, nextDay, 0],
+    ...[25, 50, 75, 100, 125].map((offset) => [nextDay, end, offset])]);
+  assert.deepEqual(windows.map(({ from }) => from), ["2026-01-20T00:00:00.000Z", "2026-01-21T00:00:00.000Z"]);
+});
+
+test("historical discussions pause on reset headers and resume the same offset after a 429", async (t) => {
+  let time = Date.parse("2026-01-22");
+  t.mock.method(Date, "now", () => time);
+  const offsets = [];
+  const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {
+    requestIntervalMs: 0,
+    async request(input) {
+      offsets.push(Number(new URL(input).searchParams.get("offset")));
+      if (offsets.length === 1) return Response.json({ total_results: 26, messages: [] }, {
+        headers: { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "10" },
+      });
+      if (offsets.length === 2) return Response.json({ retry_after: 12, global: true }, { status: 429 });
+      return Response.json({ total_results: 26, messages: [] });
+    },
+  });
+  const first = await getItemCommunityDiscussion({
+    keyword: "OP", channel: "value-discussion", days: 2, limit: 10, historical: true,
+  }, client);
+  assert.equal(first.historical.retryAt, "2026-01-22T00:00:10.000Z");
+  const early = await client({ cursor: first.historical.nextCursor });
+  assert.equal(early.status, "pending");
+  assert.equal(early.historical.nextCursor, first.historical.nextCursor);
+  assert.deepEqual(offsets, [0]);
+  time += 10_000;
+  const second = await client({ cursor: early.historical.nextCursor });
+  assert.equal(second.historical.retryAt, "2026-01-22T00:00:22.000Z");
+  assert.deepEqual(offsets, [0, 25]);
+  time += 12_000;
+  const last = await client({ cursor: second.historical.nextCursor });
+  assert.equal(last.partial, false);
+  assert.equal(last.historical.pendingWindows, 0);
+  assert.deepEqual(offsets, [0, 25, 25]);
 });
 
 test("MCP retries an empty legacy face lookup with its mapped bundle name in Discord", async (t) => {

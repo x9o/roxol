@@ -59,6 +59,9 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Verify live searches in Rolimon's `value-discussion` and `value-contributions`.
 - [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and conversation-limit filters.
 - [x] Add an exact Discord keyword or phrase search with optional item filtering and preserve conversation context.
+  - [x] Add historical searches with upstream UTC date bounds and split date windows that exceed Discord's pagination range.
+  - [x] Scan historical results in resumable batches that honor Discord's cooldowns, and report completed windows and gaps.
+  - [x] Rank and deduplicate matches before loading context for the conversations returned in each batch.
 - [x] Document how Roxol answers should use community messages and give a direct verdict.
 - [x] Apply the community response rule to both Roxol skills and their installable packages.
 - [x] Lead community sentiment answers with the most common view and report each faction’s share of distinct traders in the reviewed sample. Refresh both installable skill packages.
