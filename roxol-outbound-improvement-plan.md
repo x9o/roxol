@@ -1,0 +1,60 @@
+# Roxol outbound trading improvement plan
+
+## Outcome
+
+A request to upgrade or downgrade an inventory into High or Amazing demand can start with a Roblox username or user ID. Roxol scans public inventory, finds matching offers, checks the shortlisted copies and ads, and ranks proposals for manual review. Preserve target-first, named-partner, and supplied-shortlist workflows. Run a bounded scan on demand or through a separately requested schedule. Keep session-backed eligibility and hold checks for a later project.
+
+## Current behavior
+
+- `get_player_inventory` already resolves exact usernames and returns paged copies, UAIDs, reported holds, and source status from a cached Rolimon’s snapshot. It does not join current prices or demand.
+- `find_outbound_partners` requires a named partner or target asset. It already reports unchecked accounts and source coverage. Target-first partner snapshots are filtered to the target.
+- `search_limiteds` supports Rolimon’s demand tiers. `search_trade_ads` supports item, value, age, direction-tag, and inventory filters. Its tags describe the advertiser’s request.
+- `build_outbound_candidates` defaults to one receive copy and supports exact multi-item requests today. `get_trade_context` already reports exact, same-shape, and nearby proof coverage and identifies unparsed results.
+- The Grokbot trial reported inventory 403s, proof search 429s, demand scan timeouts, and too many chained lookups. These are replay inputs from that report.
+
+## Implementation checklist
+
+### 1. Document the fallback and baseline the trial
+
+- [x] Review the supplied Grokbot run against the repository and record the gaps and acceptance criteria.
+- [ ] Update the outbound skill to route no-target requests through inventory-first discovery. Until MCP support ships, document how to resolve the account, seed eligible items with `search_limiteds` and recent ads, check both inventories, and pass complete `receiveAssetIds` for splits. Use available tools and disclose any coverage gap that changes the result.
+- [ ] Capture a replay fixture from the reported scenario and record the baseline number of MCP calls, upstream requests by provider, proof images opened, elapsed time, and checked versus discovered accounts. Use repeatable fixtures for before-and-after comparisons and record cold and warm runs separately.
+
+### 2. Enrich the inventory snapshot
+
+- [ ] Extend `get_player_inventory` with an opt-in market view joined against shared item data. Return asset ID, item name, observed quantity, exact copy IDs, hold status, assigned Value, RAP, Rolimon’s demand tier, pricing basis, and source timestamps. Resolve identity once and reuse the same snapshot across pages. Keep private, partial, unavailable, and empty inventories distinguishable.
+- [ ] Use known demand tiers for discovery. Keep the separate observed trading-demand score and its coverage status available for finalists. Missing or timed-out scores can leave the known tier as the available evidence. Unknown tiers fail an explicit High/Amazing filter, and RAP-only adds require an explicit allowance when they would otherwise fail the filter.
+
+### 3. Discover partners and build baskets
+
+- [ ] Add an explicit inventory-first mode to `find_outbound_partners` with username or user ID, optional receive demand tiers, direction, and OP budget. Start with ads whose exact wants the trader can cover, then consider compatible tag-only ads and a bounded set of eligible owner leads when more coverage is useful. Deduplicate counterparties and reuse snapshots. Return source, age, checked and unchecked counts, and the limit or continuation responsible for any truncation.
+- [ ] Add consistent receive-side demand and direction handling to discovery, ad search, and the builder. Define the receive side as the trader’s side across the outbound workflow and translate advertiser tags at the ad boundary. Classify more copies received as a downgrade and fewer as an upgrade. For equal copy counts, expose any supported demand improvement separately from consolidation, including a High-to-Amazing 1-for-1.
+- [ ] Let `build_outbound_candidates` opt in to automatic baskets of up to four copies per side, keeping existing one-copy defaults and exact-basket semantics. Seed from advertised baskets and enumerate viable combinations within the price window under a deterministic work limit. Apply demand per receive item, use distinct UAIDs, exclude reported holds, and retain existing Robux fee, cap, and OP math. Show whether limits cut off viable search space.
+- [ ] Evaluate advertised wants against the proposed give basket. Preserve explicit wants, repeated quantities, advertised adds, and Robux terms. Keep broad preference matches and exact matches distinguishable. Surface ad-only leads as conditional when inventory evidence is unavailable.
+
+### 4. Confirm copies and handle provider failures
+
+- [ ] Add a batched shortlist confirmation step for both sides’ intended UAIDs and the relevant ad IDs. Coalesce refreshes by account and distinguish newly observed, missing in a complete fresh snapshot, and unconfirmed in a partial or failed snapshot. Report original observation time, refresh outcome, and ad status separately. A visible ad and observed copy still leave acceptance, true holds, and eligibility unknown.
+- [ ] On inventory 403s, preserve the last good observation with its age and validate a public fallback before relying on it. Require account and copy identity to match before a fallback can confirm a UAID. Keep stale evidence conditional and honor explicit private inventory results.
+- [ ] Reuse existing Discord cooldown handling where applicable. Respect `Retry-After` within a bounded request budget, share cooldown and cached results across matching lookups, and return usable partial results when a provider remains unavailable. Test failures separately from a successful search that finds zero matches.
+
+### 5. Improve proof coverage and package the skill
+
+- [ ] Classify unparsed mid-tier proof failures before changing the parser. Improve structured indexing for supported exact baskets, including repeated copies, direction, completion, and gross and fee-adjusted Robux. Keep exact and nearby comparisons distinct. Use indexed evidence to prioritize images and retain direct screenshot review for any proof used as a verified benchmark.
+- [ ] Fetch detailed trade context for distinct shortlisted baskets, share item evidence across offers, and open only proof images that can change ranking or OP. Present a supported opening and a separately supported maximum when available within the trader’s cap. Keep final copy-history checks for offers actually presented.
+- [ ] Update the repo skill and installable ZIP. Verify the package resolves its shared references and test inventory-first, target-first, named-partner, and supplied-shortlist requests. Offers remain proposals for manual review.
+
+## Acceptance and verification
+
+- [ ] Replay the reported Morteamori inventory using historical fixture data. Discover the 8k + 6k and 10k + 4k Amazing splits at zero Value OP and the 12k Amazing 1-for-1 at 2k Value OP without a target or exact receive basket. Exclude the RAP-only Solar System Aura from the default search. Keep the explicit BIA-only ad with an unknown-demand add outside strict demand matches, and expose it as an exception only when allowed. Require copy confirmation before presenting any of these as available.
+- [ ] Replay the reported inventory failures. A successful owfang observation followed by 403 retains dated, conditional evidence. A xevokr lookup that never succeeds supplies no verified copies. Cover missing copies after a successful fresh refresh, duplicate UAIDs, holds, repeated quantities, stale ads, proof 429, demand timeout, and bounded continuation or truncation.
+- [ ] Verify regressions with `node tools/mcp/server.test.mjs`. Run `node tools/mcp/search-limiteds.test.mjs` for search changes and `npm.cmd test --prefix tools/mcp` for shared MCP changes. Use a focused public smoke check for newly used upstream behavior. The live market can return different partners than the replay fixture.
+- [ ] Compare with the recorded baseline. Verify that inventory-first needs no manual target seeding or per-add inventory calls, proof images are limited to the shortlist, and saved calls do not hide viable fixtures or source gaps. Log the timings and call counts from both runs.
+
+## Progress log
+
+| Date | Completed | Evidence |
+| --- | --- | --- |
+| 2026-12-05 | Reviewed current outbound tools and skill, created the phased tracker, and linked it from the Roxol 1.0 checklist. | Repository review and supplied Grokbot transcript. Implementation and replay remain open. |
+
+Check off each task after its verification passes. Add the date, commit, and fixture or live-check result to this log, and update the corresponding entry in [the Roxol 1.0 plan](roxol-1.0-plan.md) in the same commit.

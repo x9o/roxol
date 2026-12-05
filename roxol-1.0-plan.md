@@ -164,6 +164,13 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
      - On 2026-12-02, ran the installed skill against the configured Roxol endpoint using public ads and inventories for Perfectly Legitimate Business Hat. Ranked the named partner's shortlist by market terms and ad fit, and ranked independently discovered partners with a reported-hold exclusion and conditional ownership checks.
      - Also passed a target-first basket with Fall Fairy and 1,500 gross Robux through the builder and trade context. Both agreed on 1,050 net incoming Robux and a 950 Rolimon's Value premium. No priced comparable proofs were returned, and some RoUtility ownership requests were rate-limited.
 
+5. Improve inventory-first outbound trading.
+   - [x] Review the Grokbot trial against the existing MCP tools and document the implementation plan and replay criteria in the [outbound improvement tracker](roxol-outbound-improvement-plan.md).
+   - [ ] Document the inventory-first workflow and its fallback, then verify and refresh the outbound skill package as capabilities ship.
+   - [ ] Add enriched inventory scans, demand-filtered discovery, and automatic receive baskets.
+   - [ ] Verify shortlisted copies and ads, improve partial-result handling, and reduce proof review work.
+   - [ ] Replay the Morteamori scenario and verify existing outbound modes with the packaged skill.
+
 ## 6. Test and optimize
 
 - [x] Cover fee math, basket quantities, and OP direction with calculation fixtures.
