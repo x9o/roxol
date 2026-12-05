@@ -61,8 +61,9 @@ Use `automaticBaskets: true` and supply partner `ads` to seed the builder. Check
 
 ### 5. Improve proof coverage, rank offers, and package the skill
 
-- [ ] Classify unparsed mid-tier proof failures before changing the parser. Improve structured indexing for supported exact baskets, including repeated copies, direction, completion, and gross and fee-adjusted Robux. Keep exact and nearby comparisons distinct. Use indexed evidence to prioritize images and retain direct screenshot review for any proof used as a verified benchmark.
-- [ ] Fetch detailed trade context for distinct shortlisted baskets, share item evidence across offers, and open only proof images that can change ranking or OP. Present a supported opening and a separately supported maximum when available within the trader’s cap.
+- [x] Update the outbound skill and ZIP to estimate a typical OP or LB range from indexed or parsed proofs first. Require image review for cited, decision-changing, or conflicting proofs. Exclude unreadable proofs from the benchmark.
+- [ ] Classify unparsed mid-tier proof failures before changing the parser. Improve structured indexing for supported exact baskets, including repeated copies, direction, completion, and gross and fee-adjusted Robux. Keep exact and nearby comparisons distinct.
+- [ ] Fetch detailed trade context for distinct shortlisted baskets and share item evidence across offers. Present a supported opening and a separately supported maximum when available within the trader’s cap.
 - [ ] Update the repo skill and installable ZIP. Verify the package resolves its shared references and test inventory-first, target-first, named-partner, and supplied-shortlist requests. Offers remain proposals for manual review.
 
 ## Acceptance and verification
