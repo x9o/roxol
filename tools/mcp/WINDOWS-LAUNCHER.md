@@ -21,9 +21,9 @@ The launcher uses port `8788` by default. The Roxol server loads `ROXOL_DISCORD_
 
 ## Proof cache and reviewers
 
-Roxol stores proof search results and submitted screenshot reviews under `%LOCALAPPDATA%\Roxol\proof-cache`. Set `ROXOL_PROOF_CACHE_DIR` in `tools/mcp/.env` to use a different directory. The same cache is reused across launcher restarts. Roxol refreshes searches after an hour for items used within the past day while the server runs. Read results include the refresh timestamp and stale status for cached searches. Trade context prices proof baskets using the market feed at request time.
+Roxol stores proof search results and submitted screenshot reviews under `%LOCALAPPDATA%\Roxol\proof-cache`. Set `ROXOL_PROOF_CACHE_DIR` in `tools/mcp/.env` to use a different directory. A cold lookup searches the last 30 days. While the server runs, recently used items refresh after an hour. Each refresh searches from the last completed check, with five minutes of overlap for Discord indexing delays. Trade context prices the full eligible 30-day sample of reviewed or indexed proofs using the current market feed. The per-item display limit controls which additional proof posts appear for review.
 
-The public tunnel and the existing no-auth ChatGPT connection can read cached proofs. To enable review submissions, set `ROXOL_PROOF_REVIEW_TOKEN` to a randomly generated secret in `tools/mcp/.env` and restart. Configure the trusted MCP client to send that secret in its `Authorization: Bearer` header. Only matching requests discover and can call `record_reviewed_proof`. Keep the token in the server and client configuration. Existing reviewed-proof exports are loaded alongside new reviews.
+The launcher prints a **Private ChatGPT reviewer URL**. Use that URL as the server URL for your personal Roxol connection in ChatGPT and select **No authentication**. The private URL itself grants review access, so keep it out of shared chats and documentation. The public `/mcp` URL supports reading proofs. Other trusted MCP clients can use `ROXOL_PROOF_REVIEW_TOKEN` and an `Authorization: Bearer` header on the public endpoint. Existing reviewed-proof exports are loaded alongside new reviews.
 
 ## Stop or restart
 

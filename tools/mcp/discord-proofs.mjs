@@ -28,14 +28,26 @@ export function createDiscordProofClient(env = process.env, {
     }))];
   }
 
-  async function readLiveProofs(item, { itemName, itemAcronym } = {}) {
+  async function readLiveProofs(item, { itemName, itemAcronym, bounds } = {}) {
     if (!token) return unavailable("no_discord_token");
     const metadata = !itemName || !itemAcronym ? (await readItemFeed())?.get(targets.keyOf(item)) : null;
     const terms = searchTerms(itemName || metadata?.name, itemAcronym || metadata?.acronym);
     if (!terms.length) return unavailable("no_item_search_terms");
-    const key = JSON.stringify(terms);
+    const key = JSON.stringify([terms, bounds]);
     const lookup = async () => {
-      const read = await scan(terms);
+      let budgets = 15;
+      async function searchWindow(window) {
+        const result = await scan(terms, undefined, window);
+        if (!window || !result.partial || result.reason || window.before - window.from < 2 || budgets < 2) return result;
+        budgets -= 2;
+        const middle = Math.floor((window.from + window.before) / 2);
+        const newer = await searchWindow({ from: middle, before: window.before });
+        if (newer.partial) return newer;
+        const older = await searchWindow({ from: window.from, before: middle });
+        return { ...older, status: older.status === "ok" ? older.status : newer.status,
+          records: [...newer.records, ...older.records] };
+      }
+      const read = await searchWindow(bounds);
       const { records, ...details } = read;
       const matched = matchingPosts(records, terms)
         .map((post) => ({ ...post, attachments: attachmentReferences(post, terms) }));
@@ -62,9 +74,11 @@ export function createDiscordProofClient(env = process.env, {
     const image = await download(known);
     if (image) return image;
 
-    const key = JSON.stringify(known.terms);
+    const posted = Number((BigInt(reference.split(":")[1]) >> 22n) + 1420070400000n);
+    const key = reference;
     if (!refreshing.has(key)) {
-      refreshing.set(key, scan(known.terms, (post) => attachmentReferences(post, known.terms))
+      refreshing.set(key, scan(known.terms, (post) => attachmentReferences(post, known.terms),
+        { from: posted, before: posted + 1 })
         .finally(() => refreshing.delete(key)));
     }
     await refreshing.get(key);

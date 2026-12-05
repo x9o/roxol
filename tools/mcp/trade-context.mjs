@@ -32,7 +32,8 @@ export const tradeContextInput = z.strictObject({
   give: sideInput.optional().describe("Your offer."),
   receive: sideInput.optional().describe("The other player's offer."),
   tradeId: id.optional(),
-  proofLimit: z.number().int().min(0).max(10).default(3).describe("Maximum proof posts per distinct item. Zero skips proofs."),
+  proofLimit: z.number().int().min(0).max(10).default(3)
+    .describe("Maximum proof posts displayed per item. The benchmark uses all eligible available proofs. Zero skips proofs."),
   discussionLimit: z.number().int().min(0).max(10).default(3)
     .describe("Maximum Discord discussion posts per distinct item. Zero skips discussion search."),
   ownershipLimit: z.number().int().min(0).max(20).default(0)
@@ -138,27 +139,31 @@ function marketSample({ records, total, hasMore, ...metadata }, ref) {
   return { source: ref(metadata), ...(records ? { records, ...(hasMore ? { hasMore } : {}) } : {}) };
 }
 
+function addProofDetails(row, proofs) {
+  const post = proofs[row.postId] ??= { discordUrl: row.discordUrl };
+  if (row.attachments && !post.discord) {
+    const { postedAt, content, attachments, attachmentLinks } = row;
+    post.discord = { postedAt, ...(content ? { content: content.slice(0, 1200) } : {}),
+      ...(content?.length > 1200 ? { contentTruncated: true } : {}),
+      ...(attachments.length ? { attachments } : {}),
+      ...(attachmentLinks?.length ? { attachmentLinks } : {}) };
+  }
+  const review = row.reviewed ?? (row.baskets ? row : null);
+  if (review && !post.reviewed) {
+    const { postId, evidenceSha256, screenshots, ...reviewed } = review;
+    post.reviewed = reviewed;
+  }
+  if (row.screenshots) post.screenshots = row.screenshots;
+}
+
 function addProofs(result, proofs, proofRecords, ref) {
-  for (const row of result.records ?? []) {
+  for (const row of result.benchmarkRecords ?? []) {
     const previous = proofRecords.get(row.postId);
     if (!previous || (!(previous.reviewed || previous.baskets) && (row.reviewed || row.baskets))) {
       proofRecords.set(row.postId, row);
     }
-    const post = proofs[row.postId] ??= { discordUrl: row.discordUrl };
-    if (row.attachments && !post.discord) {
-      const { postedAt, content, attachments, attachmentLinks } = row;
-      post.discord = { postedAt, ...(content ? { content: content.slice(0, 1200) } : {}),
-        ...(content?.length > 1200 ? { contentTruncated: true } : {}),
-        ...(attachments.length ? { attachments } : {}),
-        ...(attachmentLinks?.length ? { attachmentLinks } : {}) };
-    }
-    const review = row.reviewed ?? (row.baskets ? row : null);
-    if (review && !post.reviewed) {
-      const { postId, evidenceSha256, screenshots, ...reviewed } = review;
-      post.reviewed = reviewed;
-    }
-    if (row.screenshots) post.screenshots = row.screenshots;
   }
+  for (const row of result.records ?? []) addProofDetails(row, proofs);
   return {
     source: ref(result),
     ...(result.discord ? { discord: ref(result.discord) } : {}),
@@ -249,7 +254,8 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
       history(item, { series: "rolimons_sales", page, limit: 3 }),
       history(item, { series: "roblox_resale", page, limit: 7 }),
       history(item, { series: "rolimons_value_changes", page, limit: 1 }),
-      proofLimit ? tradeProofs(reviewed, item, { page, limit: proofLimit }, readLiveProofs, proofOptions) : null,
+      proofLimit ? tradeProofs(reviewed, item, { page, limit: proofLimit, includeBenchmarkRecords: Boolean(give && receive) },
+        readLiveProofs, proofOptions) : null,
     ]);
     return [key, {
       ...itemSnapshot(stats, profile, ref),
@@ -284,6 +290,10 @@ export async function tradeContext(args, reviewed, readLiveProofs, proofOptions,
   const comparables = proofLimit && haveOffers ? await comparableOverpay({
     given, received, proofRecords, tradeId, feed: resolved.length ? await market.readItemFeed() : null,
   }) : null;
+  if (comparables) {
+    const cited = [...comparables.samples, ...comparables.nearby.samples, ...comparables.historicalOverpay.samples];
+    for (const { postId } of cited) addProofDetails(proofRecords.get(postId), proofs);
+  }
   return {
     ...(tradeId ? { tradeId, tradeLookup: ref({ source: `https://trades.roblox.com/v2/trades/${tradeId}`,
       status: "unavailable", reason: "requires_authorized_roblox_session" }) } : {}),

@@ -110,7 +110,7 @@ const RoxolDiscordProofSearch = (() => {
 
   function createDiscordSearch(token, request = fetch, { source = channel, maxPages = 4, ...options } = {}) {
     const readPage = createDiscordPageReader(token, request, { source, ...options });
-    return async (terms, onHit = () => {}) => {
+    return async (terms, onHit = () => {}, bounds) => {
       const signal = AbortSignal.timeout(20_000);
       const posts = new Map();
       const searches = [];
@@ -121,7 +121,7 @@ const RoxolDiscordProofSearch = (() => {
         searches.push(search);
         for (let page = 0; page < maxPages; page++) {
           const offset = page * pageSize;
-          const result = await readPage(term, offset, signal);
+          const result = await readPage(term, offset, signal, bounds);
           search.httpStatus = result.httpStatus;
           if (result.status !== "ok") {
             if (!failure || [401, 403, 429].includes(result.httpStatus)) failure = result;
@@ -144,7 +144,8 @@ const RoxolDiscordProofSearch = (() => {
       return {
         source, status: successful ? "ok" : "unavailable", checkedAt: new Date().toISOString(),
         records, searches, partial,
-        ...(failure && { reason: failure.reason, httpStatus: failure.httpStatus }),
+        ...(failure && { reason: failure.reason, httpStatus: failure.httpStatus,
+          ...(failure.retryAt && { retryAt: failure.retryAt }) }),
       };
     };
   }

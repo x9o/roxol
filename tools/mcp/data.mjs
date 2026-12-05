@@ -347,7 +347,7 @@ function uniqueProofPosts(records) {
 }
 
 export async function tradeProofs(proofs, item, { page, limit, inferKind, itemName, itemAcronym,
-  includeComparableProofs }, readLiveProofs,
+  includeComparableProofs, includeBenchmarkRecords }, readLiveProofs,
   { readAliases, screenshots } = {}) {
   const needsAliases = inferKind || item.kind === "bundle" || proofs?.records.length || screenshots?.byItem.size;
   let aliases = needsAliases ? await readAliases?.() : null;
@@ -420,12 +420,14 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
   }
 
   const pagination = pageOf(records, page, limit);
-  pagination.records = pagination.records.map((record) => {
+  const withEvidence = (record) => {
     const evidence = screenshots?.forPost(record.postId) ?? [];
     return { ...record, discordUrl: `${proofOrigin.url}/${record.postId}`, ...(evidence.length ? { screenshots: evidence } : {}) };
-  });
+  };
+  pagination.records = pagination.records.map(withEvidence);
   const comparables = includeComparableProofs ? await comparableProofGroups(records,
     new Set(pagination.records.map(({ postId }) => postId)), keys, screenshots) : null;
   return { ...result, ...pagination, ...(comparables ? { comparableProofs: comparables } : {}),
+    ...(includeBenchmarkRecords ? { benchmarkRecords: records.map(withEvidence) } : {}),
     proofOrigin, discord: provider, ...(provider.partial ? { partial: true } : {}) };
 }

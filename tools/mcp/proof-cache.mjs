@@ -2,10 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import targets from "../../extension/shared/market_targets.js";
+import overpay from "../../extension/shared/item-overpay.js";
 import { indexProof, proofOrigin, proofRobux } from "./proofs.mjs";
 
 const hour = 60 * 60_000;
 const minute = 60_000;
+const proofWindow = overpay.recentDays * 24 * hour;
+// Discord can index posts shortly after they were posted.
+const indexOverlap = 5 * minute;
 
 async function writeJson(file, record) {
   const staged = `${file}.${randomUUID()}.tmp`;
@@ -62,8 +66,8 @@ export async function openProofCache(directory, imported, now = Date.now) {
   }
   for await (const review of readEntries(reviewDir, /^\d{17,20}\.json$/)) addReview(review);
 
-  async function saveSearch(item, options, result, at) {
-    const entry = { item, options, result, at };
+  async function saveSearch(item, options, result, at, coveredThrough) {
+    const entry = { item, options, result, at, coveredThrough };
     await writeJson(path.join(searchDir, `${item.kind}-${item.id}.json`), entry);
     searches.set(targets.keyOf(item), entry);
     return entry;
@@ -118,18 +122,27 @@ export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = 
     const key = targets.keyOf(item);
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
-      const result = await readLive(item, options);
-      const at = now();
       const previous = store.searches.get(key);
-      if (result.status === "ok" && (!result.reason || !previous)) {
-        await store.saveSearch(item, options, result, at).catch(reportError);
+      const before = now();
+      const from = Math.max(before - proofWindow, (previous?.coveredThrough ?? before - proofWindow) - indexOverlap);
+      const result = await readLive(item, { ...options, bounds: { from, before } });
+      const records = new Map(previous?.result.records.map((post) => [post.postId, post]));
+      for (const post of result.records ?? []) records.set(post.postId, post);
+      const merged = [...records.values()].filter(({ postedAt }) => !postedAt || Date.parse(postedAt) >= before - proofWindow)
+        .sort((a, b) => b.postId.length - a.postId.length || b.postId.localeCompare(a.postId));
+      const coverageComplete = result.status === "ok" && !result.partial && !result.reason;
+      const snapshot = { ...result, records: merged, count: merged.length };
+      if (coverageComplete || result.status === "ok" && merged.length) {
+        await store.saveSearch(item, options, snapshot, coverageComplete ? now() : previous?.at ?? before,
+          coverageComplete ? before : previous?.coveredThrough).catch(reportError);
       }
-      if (result.reason || result.status !== "ok") {
-        retry.set(key, { result, until: Math.max(at + minute, result.retryAt ?? 0) });
+      if (!coverageComplete) {
+        const failure = result.partial && !result.reason ? { ...result, reason: "incomplete_proof_search" } : result;
+        retry.set(key, { result: failure, until: Math.max(now() + minute, result.retryAt ?? 0) });
       } else {
         retry.delete(key);
       }
-      return result;
+      return result.status === "ok" ? snapshot : result;
     })().finally(() => pending.delete(key));
     pending.set(key, task);
     return task;
@@ -141,7 +154,7 @@ export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = 
     const cached = store.searches.get(key);
     const failure = retry.get(key);
     if (!cached) return (failure?.until > now() ? failure.result : refresh(item, options));
-    const stale = now() - cached.at >= refreshMs || Boolean(failure) || Boolean(cached.result.reason);
+    const stale = now() - cached.at >= refreshMs || Boolean(failure) || cached.coveredThrough == null;
     if (stale && !(failure?.until > now())) void refresh(item, { ...cached.options,
       ...Object.fromEntries(Object.entries(options).filter(([, value]) => value != null)) }).catch(reportError);
     readLive.restoreAttachments?.(cached.result);
@@ -155,7 +168,7 @@ export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = 
     try {
       const due = [...active].sort((a, b) => b[1] - a[1]).filter(([key, used]) => {
         const entry = store.searches.get(key);
-        return used >= now() - 24 * hour && entry && (now() - entry.at >= refreshMs || entry.result.reason) &&
+        return used >= now() - 24 * hour && entry && (now() - entry.at >= refreshMs || entry.coveredThrough == null) &&
           !(retry.get(key)?.until > now());
       }).slice(0, 4);
       for (const [key] of due) {
