@@ -207,8 +207,6 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
   const cachedProofs = proofCache && cacheProofSearch(readLiveProofs, proofCache);
   const reviewToken = proofEnv.ROXOL_PROOF_REVIEW_TOKEN?.trim();
   const reviewer = reviewToken && credentialDigest(reviewToken);
-  const reviewLinkKey = proofEnv.ROXOL_PROOF_REVIEW_LINK_KEY?.trim();
-  const reviewerLink = proofCache && /^[0-9a-f]{64}$/.test(reviewLinkKey ?? "") && credentialDigest(reviewLinkKey);
   const proofOptions = { readAliases, screenshots };
   const unavailableDiscussions = createCommunityDiscussionClient({}, { enabled: false });
   const allowedHosts = new Set(["127.0.0.1", "localhost", publicHost?.toLowerCase()].filter(Boolean));
@@ -220,9 +218,7 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
       res.writeHead(403).end();
       return;
     }
-    const linkKey = req.url?.match(/^\/mcp\/review\/([0-9a-f]{64})$/)?.[1];
-    const viaReviewerLink = reviewerLink && linkKey && timingSafeEqual(reviewerLink, credentialDigest(linkKey));
-    if (req.url !== "/mcp" && !viaReviewerLink) {
+    if (req.url !== "/mcp") {
       res.writeHead(404).end();
       return;
     }
@@ -234,7 +230,7 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
     const local = !publicHost && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) &&
       !["forwarded", "x-forwarded-for", "x-forwarded-host", "cf-connecting-ip"].some((header) => req.headers[header]);
     const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
-    const recordReview = (viaReviewerLink || reviewer && bearer && timingSafeEqual(reviewer, credentialDigest(bearer)))
+    const recordReview = reviewer && bearer && timingSafeEqual(reviewer, credentialDigest(bearer))
       ? proofCache?.recordReview : undefined;
     const server = createMcp(proofCache?.proofs ?? proofs, cachedProofs ?? readLiveProofs, proofOptions, instanceId,
       publicHost || local ? readDiscussions : unavailableDiscussions, recordReview);
@@ -244,7 +240,7 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (error) {
-      console.error("MCP request failed", viaReviewerLink ? error.name : error.message);
+      console.error("MCP request failed", error.message);
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
       if (!res.writableEnded) res.end(JSON.stringify({
         jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal server error" },

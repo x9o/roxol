@@ -1,9 +1,6 @@
-import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -41,25 +38,6 @@ function findCloudflared() {
   ];
   return directories.map((directory) => path.join(directory.replace(/^"|"$/g, ""), "cloudflared.exe"))
     .find((file) => existsSync(file));
-}
-
-async function reviewerKey(settings) {
-  const configured = process.env.ROXOL_PROOF_REVIEW_LINK_KEY ?? settings.ROXOL_PROOF_REVIEW_LINK_KEY;
-  if (configured !== undefined) {
-    if (!/^[0-9a-f]{64}$/.test(configured)) throw new Error("Set ROXOL_PROOF_REVIEW_LINK_KEY to 64 lowercase hex digits.");
-    return configured;
-  }
-  const storage = path.join(process.env.LOCALAPPDATA ?? homedir(), "Roxol");
-  await mkdir(storage, { recursive: true });
-  const file = path.join(storage, "review-link.key");
-  try {
-    await writeFile(file, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  }
-  const key = (await readFile(file, "utf8")).trim();
-  if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("Roxol's saved reviewer key is invalid.");
-  return key;
 }
 
 function start(name, executable, args, options) {
@@ -126,12 +104,11 @@ try {
   }
   await new Promise((resolve) => portCheck.close(resolve));
   signal.throwIfAborted();
-  const reviewLinkKey = await reviewerKey(settings);
 
   const localUrl = `http://${host}:${port}`;
   const tunnelName = ngrokHost ? "ngrok" : "Cloudflare";
   const tunnelArgs = ngrokHost
-    ? ["http", localUrl, "--url", `https://${ngrokHost}`, "--log", "stdout", "--inspect=false"]
+    ? ["http", localUrl, "--url", `https://${ngrokHost}`, "--log", "stdout"]
     : ["tunnel", "--url", localUrl, "--protocol", "http2"];
   console.log(ngrokHost ? "Starting ngrok on the configured hostname..." : "Starting the Cloudflare Quick Tunnel...");
   const tunnel = start(tunnelName, tunnelProgram, tunnelArgs, {
@@ -148,8 +125,7 @@ try {
     await waitFor(() => tunnelLog.match(tunnelAddress)?.[0], "a Cloudflare URL", 30_000);
 
   start("Roxol", process.execPath, ["server.mjs"], {
-    env: { ...process.env, PORT: String(port), ROXOL_MCP_BIND: host,
-      ROXOL_MCP_PUBLIC_HOST: new URL(publicUrl).hostname, ROXOL_PROOF_REVIEW_LINK_KEY: reviewLinkKey },
+    env: { ...process.env, PORT: String(port), ROXOL_MCP_BIND: host, ROXOL_MCP_PUBLIC_HOST: new URL(publicUrl).hostname },
     stdio: ["ignore", "inherit", "inherit"],
   });
   const mcpUrl = `${publicUrl}/mcp`;
@@ -158,7 +134,6 @@ try {
     await waitFor(() => tunnelLog.includes("Registered tunnel connection"), "Cloudflare to connect", 30_000);
   }
   console.log(`\nChatGPT MCP URL\n${mcpUrl}\n\nKeep the launcher open while using Roxol. Close the launcher or press Ctrl+C to stop Roxol and ${tunnelName}.`);
-  console.log(`\nPrivate ChatGPT reviewer URL (keep this private)\n${mcpUrl}/review/${reviewLinkKey}\n`);
   try {
     await waitFor(() => initialize(mcpUrl), `Roxol to answer through ${tunnelName}`, 10_000);
     console.log("Public MCP check passed.");
