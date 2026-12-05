@@ -89,7 +89,17 @@ test("the existing MCP endpoint saves text without authentication and later clie
   });
   const reviewer = await connect();
   const tool = "record_reviewed_proof";
-  assert.ok((await reviewer.listTools()).tools.some(({ name }) => name === tool));
+  const reviewTool = (await reviewer.listTools()).tools.find(({ name }) => name === tool);
+  assert.ok(reviewTool);
+  assert.equal(reviewTool.annotations.readOnlyHint, false);
+  for (const field of ["baskets", "robux"]) {
+    const schema = reviewTool.inputSchema.properties[field];
+    assert.equal(schema.type, "array");
+    assert.equal(schema.minItems, 2);
+    assert.equal(schema.maxItems, 2);
+    assert.ok(schema.items && typeof schema.items === "object" && !Array.isArray(schema.items));
+    assert.equal(schema.prefixItems, undefined);
+  }
   const args = { attachment, completed: true, completedAtReported: null,
     baskets: [[{ id: "42", quantity: 1 }], [{ id: "99", quantity: 1 }]], robux: [0, 50], robuxBasis: "offered" };
   const submit = (client) => client.callTool({ name: tool, arguments: args });

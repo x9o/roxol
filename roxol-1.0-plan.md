@@ -36,6 +36,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Fetch only the new Discord search window on hourly refresh, merge new posts with cached evidence, and keep the checkpoint on incomplete refreshes.
 - [x] Use the full eligible 30-day proof sample in trade context.
 - [x] Check cached proof transcripts before opening images. Save what the assistant reads, including reference-only proofs, and keep only text in the proof cache. Migrate old cached screenshots to their existing text records.
+- [x] Advertise the transcript-saving tool with fixed-length array inputs for ChatGPT registration.
+- [ ] Confirm ChatGPT accepts the updated transcript-saving tool after the running Roxol server is updated.
 
 ### `get_copy_history`
 

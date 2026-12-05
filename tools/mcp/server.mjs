@@ -51,8 +51,8 @@ const proofReviewInput = z.strictObject({
   notes: z.string().trim().min(1).max(6000).optional(),
   completedAtReported: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable().default(null),
   offsetMinutes: z.number().int().min(-720).max(840).optional(),
-  baskets: z.tuple([reviewBasket, reviewBasket]).optional(),
-  robux: z.tuple([robuxAmount, robuxAmount]).optional(),
+  baskets: z.array(reviewBasket).length(2).optional(),
+  robux: z.array(robuxAmount).length(2).optional(),
   robuxBasis: z.enum(["offered", "after_fee", "unknown"]).optional(),
   tradeId: id.optional(),
 }).refine(({ completed, notes, baskets, robux, robuxBasis }) =>
