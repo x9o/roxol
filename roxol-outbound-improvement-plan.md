@@ -6,7 +6,7 @@ A request to upgrade or downgrade an inventory into High or Amazing demand can s
 
 ## Current behavior
 
-- `get_player_inventory` already resolves exact usernames and returns paged copies, UAIDs, reported holds, and source status from a cached Rolimon’s snapshot. It does not join current prices or demand.
+- `get_player_inventory` resolves exact usernames and returns paged copies, UAIDs, reported holds, and source status. Its optional market view joins prices and demand from the shared Rolimon’s feed.
 - `find_outbound_partners` requires a named partner or target asset. It already reports unchecked accounts and source coverage. Target-first partner snapshots are filtered to the target.
 - `search_limiteds` supports Rolimon’s demand tiers. `search_trade_ads` supports item, value, age, direction-tag, and inventory filters. Its tags describe the advertiser’s request.
 - `build_outbound_candidates` defaults to one receive copy and supports exact multi-item requests today. `get_trade_context` already reports exact, same-shape, and nearby proof coverage and identifies unparsed results.
@@ -38,8 +38,10 @@ The fixture reproduced Value OP of 0, 0, and 2,000 across the three observed bas
 
 ### 2. Enrich the inventory snapshot
 
-- [ ] Extend `get_player_inventory` with an opt-in market view joined against shared item data. Return asset ID, item name, observed quantity, exact copy IDs, hold status, assigned Value, RAP, Rolimon’s demand tier, pricing basis, and source timestamps. Resolve identity once and reuse the same snapshot across pages. Keep private, partial, unavailable, and empty inventories distinguishable.
-- [ ] Use known demand tiers for discovery. Keep the separate observed trading-demand score and its coverage status available for finalists. Missing or timed-out scores can leave the known tier as the available evidence. Unknown tiers fail an explicit High/Amazing filter, and RAP-only adds require an explicit allowance when they would otherwise fail the filter.
+- [x] Extend `get_player_inventory` with an opt-in market view joined against shared item data. Return asset ID, item name, observed quantity, exact copy IDs, hold status, assigned Value, RAP, Rolimon’s demand tier, pricing basis, and source timestamps. Resolve identity once and reuse the same snapshot across pages. Keep private, partial, unavailable, and empty inventories distinguishable.
+- [x] Use known demand tiers for discovery. Keep the separate observed trading-demand score and its coverage status available for finalists. Missing or timed-out scores can leave the known tier as the available evidence. Unknown tiers fail an explicit High/Amazing filter, and RAP-only adds require an explicit allowance when they would otherwise fail the filter.
+
+Set `includeMarket` when calling `get_player_inventory`. For later pages, pass the returned `snapshotId` and `page` within five minutes. For demand discovery, pass `demand` and set `includeMarketEvidence` to `false` in `search_limiteds`. `get_item_profile` reports the published tier and the observed trade rating with their respective coverage. Pass `receiveDemand` to `build_outbound_candidates` to check each receive item. For exact baskets, `allowRapOnlyAdds` permits secondary RAP-only items outside the requested tiers, using `targetAssetId` or the first receive item as the primary item.
 
 ### 3. Discover partners and build baskets
 
@@ -73,5 +75,6 @@ The fixture reproduced Value OP of 0, 0, and 2,000 across the three observed bas
 | --- | --- | --- |
 | 2026-12-05 | Reviewed current outbound tools and skill, created the phased tracker, and linked it from the Roxol 1.0 checklist. | Repository review and supplied Grokbot transcript. Implementation and replay remain open. |
 | 2026-12-05 | Completed step 1. Documented and packaged the fallback, and measured the current workflow. | `node tools/mcp/outbound-replay.test.mjs`, all existing MCP fixture files, and ZIP link checks passed. |
+| 2026-12-05 | Completed step 2 in `Enrich outbound inventory snapshots and demand filters`. | The MCP suite verified snapshot continuation, separate inventory and market outages, feed-only discovery, missing observed trade ratings, and explicit RAP-only add exceptions. |
 
 Check off each task after its verification passes. Add the date, commit, and fixture or live-check result to this log, and update the corresponding entry in [the Roxol 1.0 plan](roxol-1.0-plan.md) in the same commit.

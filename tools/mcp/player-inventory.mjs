@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
+import { rolimonsFeed } from "./data.mjs";
 
 const { request, cached, remember } = market;
 const { idOf } = targets;
 const inventoryCache = new Map();
 const usernameCache = new Map();
+const marketSnapshots = new Map();
+const snapshotMs = 5 * 60_000;
 const inventoryId = (value) => typeof value === "string" || typeof value === "number" ? idOf(value) : null;
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/);
@@ -120,9 +124,46 @@ export async function getPlayerInventorySnapshot({ userId, username, assetId }) 
   };
 }
 
-export async function getPlayerInventory({ page, limit, ...args }) {
-  const { assets, ...snapshot } = await getPlayerInventorySnapshot(args);
+async function loadMarketSnapshot(inventory) {
+  const feed = inventory.assets.length ? await market.readItemFeed() : null;
+  let missingAssets = 0;
+  const assets = inventory.assets.map((asset) => {
+    const item = feed?.get(`asset:${asset.assetId}`);
+    if (!item) missingAssets++;
+    const value = item?.value || null;
+    const rap = item?.rap ?? null;
+    return { ...asset, name: item?.name ?? null, value, rap, demand: item?.demand ?? null,
+      pricingBasis: value ? "value" : rap > 0 ? "rap" : null };
+  });
+  return { ...inventory, assets, market: {
+    source: rolimonsFeed,
+    status: !assets.length ? "not_requested" : !feed ? "unavailable" : missingAssets ? "partial" : "ok",
+    checkedAt: feed ? new Date(feed.values().next().value.checkedAt).toISOString() : null,
+    missingAssets,
+  } };
+}
+
+export async function getPlayerInventory({ page, limit, snapshotId, includeMarket, ...args }) {
+  let inventory;
+  if (snapshotId) {
+    const saved = cached(marketSnapshots, snapshotId);
+    if (!saved) return { status: "snapshot_expired", snapshotId };
+    if (limit !== undefined && limit !== saved.limit) return { status: "snapshot_query_mismatch", snapshotId };
+    ({ inventory, limit } = saved);
+  } else {
+    limit ??= 20;
+    inventory = await getPlayerInventorySnapshot(args);
+    if (includeMarket) {
+      inventory = await loadMarketSnapshot(inventory);
+      if (inventory.assets.length > limit) {
+        snapshotId = randomUUID();
+        marketSnapshots.set(snapshotId, { result: { inventory, limit }, expires: Date.now() + snapshotMs });
+        if (marketSnapshots.size > 64) marketSnapshots.delete(marketSnapshots.keys().next().value);
+      }
+    }
+  }
+  const { assets, ...snapshot } = inventory;
   const offset = (page - 1) * limit;
-  return { ...snapshot, page, limit, hasMore: offset + limit < assets.length,
+  return { ...snapshot, ...(snapshotId && { snapshotId }), page, limit, hasMore: offset + limit < assets.length,
     assets: assets.slice(offset, offset + limit) };
 }

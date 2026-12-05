@@ -50,12 +50,14 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
   t.mock.method(Date, "now", () => realNow() + clockOffset);
   const now = Math.floor(Date.now() / 1000);
   const requests = [];
+  let feedUnavailable = false;
   const originalFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "127.0.0.1") return originalFetch(input, init);
     requests.push(url.hostname);
-    if (url.href === rolimonsFeed) return Response.json({ success: true, assets: items, bundles: {} });
+    if (url.href === rolimonsFeed) return feedUnavailable ? new Response(null, { status: 503 }) :
+      Response.json({ success: true, assets: items, bundles: {} });
     if (url.pathname.endsWith("/playersearch")) {
       return Response.json({ success: true, players: [[trader, "Morteamori"]] });
     }
@@ -194,9 +196,57 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
   assert.ok(warm.upstream < cold.upstream);
   assert.deepEqual([cold.proofImagesOpened, warm.proofImagesOpened], [1, 1]);
 
+  const call = async (name, args) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+  const enriched = (userId, args) => call("get_player_inventory", { userId, includeMarket: true, ...args });
+  const mine = await enriched(trader);
+  const firstPage = await enriched(owfang, { limit: 1 });
+  assert.equal(firstPage.market.status, "ok");
+  assert.equal(firstPage.assets[0].pricingBasis, "value");
+  const { items: seeds } = await call("search_limiteds", { demand: ["High", "Amazing"], sort: "rap",
+    includeMarketEvidence: false });
+  assert.ok(seeds.some(({ id, demand }) => id === silverthorn && demand === "Amazing"));
+  assert.ok(seeds.every(({ id }) => ![aura, artTie].includes(id)));
+  assert.equal(mine.market.checkedAt, firstPage.market.checkedAt);
+
+  const basket = {
+    myAssets: mine.assets, partnerAssets: [...firstPage.assets, { assetId: artTie, copies: [{ uaid: "90008" }] }],
+    pricesByAssetId: { [bia]: 14000, [firstPage.assets[0].assetId]: firstPage.assets[0].value, [artTie]: 3671 },
+    receiveAssetIds: [firstPage.assets[0].assetId, artTie], receiveDemand: ["Amazing"], maxOverpay: 5000,
+  };
+  const build = (args) => call("build_outbound_candidates", { ...basket, ...args });
+  const strict = await build();
+  assert.deepEqual(strict.demandExcludedAssetIds, [artTie]);
+  assert.deepEqual(strict.candidates, []);
+  const allowed = await build({ allowRapOnlyAdds: true });
+  assert.equal(allowed.candidates.length, 1);
+  assert.deepEqual(allowed.candidates[0].rapOnlyAddAssetIds, [artTie]);
+  assert.deepEqual((await build({ allowRapOnlyAdds: true, targetAssetId: artTie })).candidates, []);
+
   // Run the reported late refresh after the measurements so the warm pass can reuse cached inventory.
   clockOffset = 121_000;
   const refresh = await client.callTool({ name: "get_player_inventory", arguments: { userId: owfang } });
   assert.equal(refresh.structuredContent.httpStatus, 403);
   assert.equal(refresh.structuredContent.assets.length, 0);
+  const requestsBeforeContinuation = requests.length;
+  const nextPage = await call("get_player_inventory", { snapshotId: firstPage.snapshotId, page: 2 });
+  assert.equal(nextPage.status, "ok");
+  assert.equal(nextPage.checkedAt, firstPage.checkedAt);
+  assert.deepEqual(nextPage.market, firstPage.market);
+  assert.deepEqual(new Set([firstPage.assets[0].assetId, nextPage.assets[0].assetId]), new Set([silverthorn, headphones]));
+  assert.equal(requests.length, requestsBeforeContinuation);
+
+  clockOffset = 310_000;
+  assert.equal((await call("get_player_inventory", { snapshotId: firstPage.snapshotId, page: 2 })).status,
+    "snapshot_expired");
+  feedUnavailable = true;
+  const marketFailed = await enriched(trader);
+  assert.equal(marketFailed.status, "ok");
+  assert.equal(marketFailed.totalCopies, 2);
+  assert.equal(marketFailed.market.status, "unavailable");
+  assert.equal(marketFailed.market.checkedAt, null);
+  assert.deepEqual((await build({ allowRapOnlyAdds: true })).candidates, []);
 });

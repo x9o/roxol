@@ -53,6 +53,7 @@ export async function getItemProfile(item, statsRequest = getItemStats(item), re
     statsRequest, resaleRequest, readMarketSummary(item, resaleRequest), getTradeDemand(item, readAliases),
   ]);
   const { rolimons, routility, roblox, robloxResellerDepth } = stats;
+  const tier = rolimons.data?.demand ?? null;
   const valuations = { rolimons: valuation(rolimons, null), routility: valuation(routility, 0) };
   return {
     item, ...marketSummary,
@@ -60,6 +61,8 @@ export async function getItemProfile(item, statsRequest = getItemStats(item), re
     valuations,
     valuationComparison: compareValuations(valuations),
     rap: currentRap(stats, resale),
+    rolimonsDemand: { ...provenance(rolimons),
+      status: rolimons.status === "ok" && tier === null ? "not_reported" : rolimons.status, tier },
     tradeDemand,
     supply: {
       rolimons: stats.rolimonsSupply,

@@ -340,7 +340,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
       [fedoraId]: [fedoraName, "CF", 10000, 12000, 12000, 3, 2, -1, -1],
       [iceValkId]: ["Ice Valkyrie", "IV", 100000, 120000, 120000, 3, 2, -1, -1],
       "71": ["Trade Demand Tie", "", 12000, -1, 12000, -1, -1, -1, -1],
-      "72": ["Trade Demand Outage", "", 13000, 13000, 13000, -1, -1, -1, -1],
+      "72": ["Trade Demand Outage", "", 13000, 13000, 13000, 3, -1, -1, -1],
       "73": ["Trade Demand Idle", "", 13500, 13500, 13500, -1, -1, -1, -1],
       "9": ["Other Limited", "OL", 22000, -1, 22000, 3, 2, -1, -1, -1],
       "10": ["OL", "", 31000, 33000, 33000, 3, 2, -1, -1, -1],
@@ -701,7 +701,31 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(failedLookup.status, "unavailable");
   assert.equal(failedLookup.usernameLookup.httpStatus, 429);
   assert.equal(urls.filter((url) => url.includes("/playerassets/")).length, inventoryRequests);
-  for (const args of [{}, { userId: "1", username: "FixtureTrader" }]) {
+  const marketPage = await namedInventory("FixtureTrader", { includeMarket: true, limit: 1 });
+  assert.equal(marketPage.checkedAt, firstInventoryPage.checkedAt);
+  assert.equal(marketPage.market.status, "partial");
+  assert.equal(marketPage.market.missingAssets, 1);
+  assert.ok(Date.parse(marketPage.market.checkedAt));
+  assert.deepEqual(marketPage.assets, [{ ...firstInventoryPage.assets[0],
+    name: "Other Limited", value: null, rap: 22000, demand: "High", pricingBasis: "rap" }]);
+  const requestsBeforeContinuation = urls.length;
+  const nextMarketPage = await call("get_player_inventory", { snapshotId: marketPage.snapshotId, page: 2 });
+  assert.equal(nextMarketPage.hasMore, false);
+  assert.equal(nextMarketPage.limit, 1);
+  assert.deepEqual(nextMarketPage.market, marketPage.market);
+  assert.deepEqual(nextMarketPage.assets, [{ ...secondInventoryPage.assets[0],
+    name: null, value: null, rap: null, demand: null, pricingBasis: null }]);
+  assert.equal(urls.length, requestsBeforeContinuation);
+  assert.equal((await call("get_player_inventory", { snapshotId: marketPage.snapshotId, limit: 2 })).status,
+    "snapshot_query_mismatch");
+  for (const [userId, status, totalCopies] of [["2", "private", null], ["4", "ok", 0],
+    ["6", "unavailable", null], ["7", "partial", 1]]) {
+    const result = await inventory(userId, { includeMarket: true });
+    assert.equal(result.status, status);
+    assert.equal(result.totalCopies, totalCopies);
+    assert.equal(result.market.status, totalCopies ? "partial" : "not_requested");
+  }
+  for (const args of [{}, { userId: "1", username: "FixtureTrader" }, { userId: "1", snapshotId: marketPage.snapshotId }]) {
     assert.equal((await client.callTool({ name: "get_player_inventory", arguments: args })).isError, true);
   }
 
@@ -1010,10 +1034,13 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.equal(bundleProfile.tradeDemand.bundleMapping.status, "ok");
   assert.equal(unknownProfile.tradeDemand.rating, null);
   assert.equal(unknownProfile.tradeDemand.reason, "no_tracked_copies");
-  const interruptedDemand = (await call("get_item_profile", { id: "72" })).tradeDemand;
+  const { tradeDemand: interruptedDemand, rolimonsDemand } = await call("get_item_profile", { id: "72" });
   assert.equal(interruptedDemand.rating, null);
+  assert.equal(interruptedDemand.status, "partial");
   assert.equal(interruptedDemand.distinctSwaps, null);
   assert.equal(interruptedDemand.history.reason, "history_unavailable");
+  assert.equal(rolimonsDemand.tier, "High");
+  assert.equal(rolimonsDemand.status, "ok");
   assert.deepEqual(profile.valuations.rolimons, {
     source: stats.rolimons.source, checkedAt: stats.rolimons.checkedAt, status: "ok", value: 12000,
   });

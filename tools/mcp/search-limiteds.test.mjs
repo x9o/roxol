@@ -17,10 +17,14 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
   const detailBatches = [];
   const historyRequests = [];
   let changeLogRequests = 0;
+  let feedRequests = 0;
+  let upstreamRequests = 0;
   t.mock.method(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "127.0.0.1") return originalFetch(input, init);
+    upstreamRequests++;
     if (url.hostname === "api.rolimons.com") {
+      feedRequests++;
       const row = (name, rap, value, projected = -1) => [name, "", rap, value, rap, 4, 2, projected];
       const broad = Object.fromEntries(Array.from({ length: 61 }, (_, index) => [
         100 + index, [`Broad ${index}`, "", 12000, 15000 + index, 12000, 0, 2, -1],
@@ -114,6 +118,13 @@ test("MCP ranks Limiteds by price, volume, historical change and discount", asyn
     assert.equal(response.isError, undefined, JSON.stringify(response.content));
     return response.structuredContent;
   };
+
+  const discovery = await search({ demand: ["High", "Amazing"], includeMarketEvidence: false, sort: "demand" });
+  assert.equal(discovery.status, "ok");
+  assert.equal(discovery.matched, 7);
+  assert.ok(discovery.items.every((item) => item.demand === "Amazing" && !("sales" in item)));
+  assert.equal(feedRequests, 1);
+  assert.equal(upstreamRequests, feedRequests);
 
   const liquid = await search({ price: { basis: "value", min: 100000, max: 250000 }, demand: ["High", "Amazing"],
     excludeGear: true, excludeProjected: true, sales: { days: 7 } });

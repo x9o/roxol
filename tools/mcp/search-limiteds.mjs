@@ -5,6 +5,7 @@ import { readValueChangeLog, rolimonsFeed, valueHistory } from "./data.mjs";
 import { changeReason, coveredValueLog, day, iso, measuredChange, percent, saleVolume, trackedCoversAll } from "./market-metrics.mjs";
 
 const historyBatchSize = 60;
+export const demandTierInput = z.enum(["Terrible", "Low", "Normal", "High", "Amazing"]);
 const amount = z.number().int().nonnegative();
 const days = z.union([z.literal(7), z.literal(30)]);
 const sortFields = ["value", "rap", "lowest_ask", "demand", "sales", "change", "change_percent", "discount"];
@@ -18,7 +19,7 @@ export const searchLimitedsInput = z.strictObject({
     max: amount.optional(),
   }).refine(({ min, max }) => (min !== undefined || max !== undefined) && (min ?? 0) <= (max ?? Infinity),
     "Provide at least one price bound, with min no greater than max.").optional().describe("Inclusive Robux bounds."),
-  demand: z.array(z.enum(["Terrible", "Low", "Normal", "High", "Amazing"])).min(1).max(5).optional(),
+  demand: z.array(demandTierInput).min(1).max(5).optional(),
   trend: z.array(z.enum(["Lowering", "Unstable", "Stable", "Raising", "Fluctuating"])).min(1).max(5).optional(),
   excludeProjected: z.boolean().default(false),
   excludeGear: z.boolean().default(false),
@@ -33,6 +34,8 @@ export const searchLimitedsInput = z.strictObject({
     .describe("Minimum discount from assigned Value to the Roblox lowest resale ask, in percentage points."),
   sort: z.enum(sortFields).optional(),
   order: z.enum(["asc", "desc"]).optional(),
+  includeMarketEvidence: z.boolean().default(true)
+    .describe("Set false for discovery using feed tiers and prices. Only fetch additional data required by the requested filters and sort."),
   limit: z.number().int().min(1).max(25).default(10),
   candidateOffset: amount.default(0).describe("For broad history searches, reuse the filters and pass scope.nextCandidateOffset."),
 }).refine((args) => !["change", "change_percent"].includes(args.sort) || Boolean(args.change),
@@ -96,7 +99,7 @@ export async function searchLimiteds({
   price, demand, trend, excludeProjected, excludeGear, sales, change, minDiscountPercent,
   sort = defaultSort({ price, sales, change, minDiscountPercent }),
   order = sort === "lowest_ask" || (["change", "change_percent"].includes(sort) && change?.direction === "falling")
-    ? "asc" : "desc", limit, candidateOffset,
+    ? "asc" : "desc", limit, candidateOffset, includeMarketEvidence = true,
 }) {
   const [feed, changeLog] = await Promise.all([
     market.readItemFeed(), change?.basis === "value" ? readValueChangeLog() : null,
@@ -192,8 +195,18 @@ export async function searchLimiteds({
   const matches = evaluated.filter((item) => item && !item.gap && score(item) != null);
   matches.sort((a, b) => (score(a) - score(b)) * (order === "asc" ? 1 : -1) || compareItems(a, b));
   const shortlist = matches.slice(0, limit);
-  const details = shortlist.some((item) => !item.listing) ? await catalogRows(shortlist) : [];
+  const details = includeMarketEvidence && shortlist.some((item) => !item.listing) ? await catalogRows(shortlist) : [];
   const items = await mapBatches(shortlist.map((item, index) => ({ item, index })), 4, async ({ item, index }) => {
+    const summary = {
+      rank: index + 1, sortValue: score(item), id: item.id, kind: item.kind,
+      name: item.name, acronym: item.acronym, url: targets.robloxItemUrl(item),
+      value: item.value, rap: item.rap, demand: item.demand, trend: item.trend, projected: item.projected,
+    };
+    if (!includeMarketEvidence) return { ...summary,
+      ...(item.listing && { lowestAsk: item.listing, discountPercent: item.discountPercent }),
+      ...(item.volume && { sales: { days: salesDays, roblox: item.volume } }),
+      ...(item.delta && { change: item.delta }),
+    };
     const [tracked, volume, changes] = await Promise.all([
       item.tracked ?? market.readTrackedSales(item),
       item.volume ?? market.readResale(item).then((data) => saleVolume(data, now, salesDays)),
@@ -201,9 +214,7 @@ export async function searchLimiteds({
     ]);
     const ask = item.listing ?? listing(details[index]);
     return {
-      rank: index + 1, sortValue: score(item), id: item.id, kind: item.kind,
-      name: item.name, acronym: item.acronym, url: targets.robloxItemUrl(item),
-      value: item.value, rap: item.rap, demand: item.demand, trend: item.trend, projected: item.projected,
+      ...summary,
       lowestAsk: ask,
       discountPercent: ask.price === null ? null : percent(item.value - ask.price, item.value),
       sales: { days: salesDays, roblox: volume, tracked: salesEvidence(item, tracked, from, now) },
