@@ -65,6 +65,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Document how Roxol answers should use community messages and give a direct verdict.
 - [x] Apply the community response rule to both Roxol skills and their installable packages.
 - [x] Lead community sentiment answers with the most common view and report each faction’s share of distinct traders in the reviewed sample. Refresh both installable skill packages.
+- [x] Add native X searches when available to the Roxol community sentiment workflow, with original-post links and platform-specific sample counts. Refresh both installable skill packages.
 - [x] Make inbound verdicts and outbound offers direct and easy to scan with plain trading language, short bullets, and concrete next steps when supported. Refresh both installable skill packages.
 - [x] Give inbound break-even thresholds and supported counters, resolve conflicting evidence by trading goal, and rank outbound offers with specific checks and supported OP limits. Make direct screenshot reading the primary proof method and use unreadable-proof captions only as attributed trader reports. Refresh both installable skill packages.
 - [x] Evaluate inbound trades on the terms shown or stated, treat omitted Robux as zero, and remove the missing-Robux threshold workflow. Refresh both installable skill packages.
