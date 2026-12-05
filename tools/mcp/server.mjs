@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -58,7 +58,6 @@ const proofReviewInput = z.strictObject({
 }).refine(({ completed, notes, baskets, robux, robuxBasis }) =>
   Boolean(notes || completed === true && baskets && robux && robuxBasis),
   "Provide what you read as notes or provide all structured terms for a completed trade.");
-const credentialDigest = (secret) => createHash("sha256").update(secret).digest();
 
 function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscussions, recordReview) {
   const server = new McpServer({ name: "roxol-market-data", version: "1.0.0" }, {
@@ -215,8 +214,6 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
   readDiscussions = createCommunityDiscussionClient(proofEnv), proofCache } = {}) {
   const instanceId = randomUUID();
   const cachedProofs = proofCache && cacheProofSearch(readLiveProofs, proofCache);
-  const reviewToken = proofEnv.ROXOL_PROOF_REVIEW_TOKEN?.trim();
-  const reviewer = reviewToken && credentialDigest(reviewToken);
   const proofOptions = { readAliases, screenshots };
   const unavailableDiscussions = createCommunityDiscussionClient({}, { enabled: false });
   const allowedHosts = new Set(["127.0.0.1", "localhost", publicHost?.toLowerCase()].filter(Boolean));
@@ -239,11 +236,8 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
     }
     const local = !publicHost && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) &&
       !["forwarded", "x-forwarded-for", "x-forwarded-host", "cf-connecting-ip"].some((header) => req.headers[header]);
-    const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
-    const recordReview = reviewer && bearer && timingSafeEqual(reviewer, credentialDigest(bearer))
-      ? proofCache?.recordReview : undefined;
     const server = createMcp(proofCache?.proofs ?? proofs, cachedProofs ?? readLiveProofs, proofOptions, instanceId,
-      publicHost || local ? readDiscussions : unavailableDiscussions, recordReview);
+      publicHost || local ? readDiscussions : unavailableDiscussions, proofCache?.recordReview);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.once("close", () => void server.close());
     try {

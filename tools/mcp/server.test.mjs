@@ -53,7 +53,7 @@ test("proof searches survive restart and failed refreshes keep usable posts", as
   assert.equal(calls, 3);
 });
 
-test("only a trusted MCP client can save reviews and later clients can reuse the proof", async (t) => {
+test("the existing MCP endpoint saves text without authentication and later clients can reuse it", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "roxol-proof-review-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const postId = "1450000000000000000";
@@ -63,20 +63,19 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   const bytes = Buffer.from("89504e470d0a1a0a", "hex");
   const imageUrl = "https://cdn.discordapp.com/attachments/535250426061258753/1500000000000000001/proof.png";
   const postedAt = new Date().toISOString();
-  const proofEnv = { ROXOL_PROOF_REVIEW_TOKEN: "fixture-review-secret" };
   const readAliases = async () => null;
   let server;
   t.after(() => server?.close());
   async function start(readImage) {
     const readLiveProofs = Object.assign(async () => ({ status: "unavailable" }), { readImage });
-    server = createRoxolServer({ proofEnv, readLiveProofs, readAliases, proofCache: await openProofCache(directory) });
+    server = createRoxolServer({ publicHost: "roxol.example", readLiveProofs, readAliases,
+      proofCache: await openProofCache(directory) });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   }
 
-  async function connect(token) {
+  async function connect() {
     const client = new Client({ name: "review-fixture", version: "1" });
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.address().port}/mcp`),
-      token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : {});
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.address().port}/mcp`));
     await client.connect(transport);
     t.after(() => client.close());
     return client;
@@ -88,20 +87,18 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
     if (id === referenceImage) return { mime: "png", bytes, postedAt, itemKeys: ["asset:42"], content: "Reference only" };
     return id === attachment ? { mime: "png", bytes, imageUrl, postedAt } : null;
   });
-  const reviewer = await connect(proofEnv.ROXOL_PROOF_REVIEW_TOKEN);
-  const untrusted = await connect("wrong-secret");
+  const reviewer = await connect();
   const tool = "record_reviewed_proof";
   assert.ok((await reviewer.listTools()).tools.some(({ name }) => name === tool));
-  assert.ok(!(await untrusted.listTools()).tools.some(({ name }) => name === tool));
   const args = { attachment, completed: true, completedAtReported: null,
     baskets: [[{ id: "42", quantity: 1 }], [{ id: "99", quantity: 1 }]], robux: [0, 50], robuxBasis: "offered" };
   const submit = (client) => client.callTool({ name: tool, arguments: args });
-  assert.equal((await submit(untrusted)).isError, true);
+  assert.equal((await submit(reviewer)).structuredContent.status, "image_not_opened");
   assert.equal((await reviewer.callTool({ name: "get_trade_proof_image", arguments: { attachment } })).isError, undefined);
   const results = await Promise.all([submit(reviewer), submit(reviewer)]);
   assert.deepEqual(results.map(({ structuredContent }) => structuredContent.status).sort(), ["already_reviewed", "saved"]);
   assert.equal(imageReads, 1);
-  const opened = await untrusted.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
+  const opened = await reviewer.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
   assert.equal(opened.content[0].type, "image");
   const submitted = await reviewer.callTool({ name: tool, arguments: {
     attachment: referenceImage, completed: null, notes: "Reference only",
@@ -109,7 +106,6 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   assert.equal(submitted.structuredContent.status, "transcript_saved");
   assert.equal(imageReads, 2);
   await reviewer.close();
-  await untrusted.close();
   await new Promise((resolve) => server.close(resolve));
 
   await start(async () => { throw new Error("Saved proof should not need the upstream image"); });
