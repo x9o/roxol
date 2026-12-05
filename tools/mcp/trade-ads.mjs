@@ -5,11 +5,13 @@ import targets from "../../extension/shared/market_targets.js";
 import { pageOf, rolimonsFeed } from "./data.mjs";
 import { findRepeatedUaids, inventoryAssetsInput } from "./player-inventory.mjs";
 import { readRoUtilityAds } from "./routility-trade-ads.mjs";
+import { advertisedDirections, containsItems } from "./outbound-ad-fit.mjs";
+import { matchesTradeDirection, receiveDemandInput, receiveDemandMatches, tradeDirectionInput, tradeShape,
+  traderDirectionForTag } from "./outbound-shape.mjs";
 
 const source = "https://api.rolimons.com/tradeads/v1/getrecentads";
 const { cached, remember, request, readItemFeed } = market;
 const { idOf } = targets;
-const tagIds = { upgrade: 5, downgrade: 6 };
 const current = new Map();
 const recentRolimons = new Map();
 const snapshots = new Map();
@@ -26,6 +28,8 @@ export const searchTradeAdsInput = z.strictObject({
   myAssets: inventoryAssetsInput.optional()
     .describe("Your Limited inventory, in the assets format returned by get_player_inventory. Supply all relevant pages. Keeps ads whose explicit requested items are covered by these copies."),
   direction: z.enum(["upgrade", "downgrade"]).optional().describe("Request tag from the advertiser's perspective."),
+  tradeDirection: tradeDirectionInput,
+  receiveDemand: receiveDemandInput,
   minOfferedValue: bound,
   maxOfferedValue: bound,
   minRequestedValue: bound,
@@ -111,18 +115,7 @@ function resolveItems(queries, items) {
   return { ids, unresolved };
 }
 
-function containsItems(ids, required) {
-  if (!required.length) return true;
-  const available = [...ids];
-  for (const id of required) {
-    const index = available.indexOf(id);
-    if (index === -1) return false;
-    available.splice(index, 1);
-  }
-  return true;
-}
-
-function inventoryCounts(assets) {
+export function inventoryCounts(assets) {
   const repeated = findRepeatedUaids(assets);
   const counts = new Map();
   for (const { assetId, copies } of assets) {
@@ -137,7 +130,7 @@ function inventoryCounts(assets) {
   return counts;
 }
 
-function matchInventory(requestedIds, counts) {
+export function matchInventory(requestedIds, counts) {
   if (!requestedIds.length) return null;
   const needed = new Map();
   let requiresUnknownHolds = false;
@@ -166,15 +159,16 @@ function inRange(value, min, max) {
     (max === undefined || value !== null && value <= max);
 }
 
-function queryKey({ offeredItems, requestedItems, direction, maxAgeSeconds, limit,
+function queryKey({ offeredItems, requestedItems, direction, tradeDirection, receiveDemand, maxAgeSeconds, limit,
   minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue }, counts) {
-  return JSON.stringify([offeredItems?.map(normalize), requestedItems?.map(normalize), direction, maxAgeSeconds, limit,
+  return JSON.stringify([offeredItems?.map(normalize), requestedItems?.map(normalize), direction, tradeDirection,
+    receiveDemand && [...new Set(receiveDemand)].sort(), maxAgeSeconds, limit,
     minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue,
     counts && [...counts.keys()].sort().map((id) => [id, counts.get(id)])]);
 }
 
 async function loadSnapshot(args, key, counts) {
-  const { offeredItems, requestedItems, direction, maxAgeSeconds,
+  const { offeredItems, requestedItems, direction, tradeDirection, receiveDemand, maxAgeSeconds,
     minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue } = args;
   const items = await readItemFeed();
   const metadata = { catalog: { source: rolimonsFeed, status: items ? "ok" : "unavailable" } };
@@ -183,7 +177,8 @@ async function loadSnapshot(args, key, counts) {
   if (offerFilter.unresolved.length || requestFilter.unresolved.length) {
     return { ...metadata, status: "unresolved_items", offered: offerFilter.unresolved, requested: requestFilter.unresolved };
   }
-  if (!items && [minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue].some((bound) => bound !== undefined)) {
+  if (!items && (receiveDemand || tradeDirection === "demand_improvement" ||
+      [minOfferedValue, maxOfferedValue, minRequestedValue, maxRequestedValue].some((bound) => bound !== undefined))) {
     return { ...metadata, status: "unavailable", reason: "catalog_unavailable" };
   }
 
@@ -202,9 +197,15 @@ async function loadSnapshot(args, key, counts) {
   const matches = [];
   for (const ad of [...rolimons.ads, ...routility.ads]) {
     const ageSeconds = Math.max(0, Math.floor((checkedAt - ad.time) / 1000));
-    const directions = Object.keys(tagIds).filter((tag) =>
-      ad.requested.tags.includes(ad.provider === "rolimons" ? tagIds[tag] : tag));
+    const tags = ad.provider === "rolimons" ? { requestedTagIds: ad.requested.tags } : { requestedTags: ad.requested.tags };
+    const directions = advertisedDirections(tags);
+    const traderDirectionTags = directions.map(traderDirectionForTag);
+    const traderShape = ad.offered.ids.length && ad.requested.ids.length
+      ? tradeShape(ad.requested.ids, ad.offered.ids, items) : null;
     if (ad.time < oldestTime || (direction && !directions.includes(direction)) ||
+        (tradeDirection && !(traderShape ? matchesTradeDirection(tradeDirection, traderShape) :
+          traderDirectionTags.includes(tradeDirection))) ||
+        !receiveDemandMatches(ad.offered.ids, receiveDemand, items) ||
         !containsItems(ad.offered.ids, offerFilter.ids) || !containsItems(ad.requested.ids, requestFilter.ids)) continue;
     const inventoryCompatibility = counts && matchInventory(ad.requested.ids, counts);
     if (counts && !inventoryCompatibility) continue;
@@ -217,7 +218,7 @@ async function loadSnapshot(args, key, counts) {
       provider: ad.provider, adId: ad.adId, username: ad.username, userId: ad.userId, offered, requested, directions,
       tradeUrl: ad.userId ? `https://www.roblox.com/users/${ad.userId}/trade` : null,
       ...(inventoryCompatibility ? { inventoryCompatibility } : {}),
-      ...(ad.provider === "rolimons" ? { requestedTagIds: ad.requested.tags } : { requestedTags: ad.requested.tags }),
+      ...tags, traderShape, traderDirectionTags,
       postedAt: new Date(ad.time).toISOString(), ageSeconds, url: ad.url, urlKind: ad.urlKind,
     });
   }
@@ -258,13 +259,12 @@ export async function searchTradeAds(args) {
   return { ...snapshot.result, ...pageOf(snapshot.matches, page, limit) };
 }
 
-export async function getDiscoveryTradeAds({ userId, targetAssetId }) {
+export async function getDiscoveryTradeAds({ userId, targetAssetId, receiveDemand, tradeDirection }) {
   const maxAgeSeconds = 7 * 86_400;
   const snapshot = await getTradeAdSnapshot({
-    offeredItems: targetAssetId ? [targetAssetId] : undefined, maxAgeSeconds, limit: 50,
+    offeredItems: targetAssetId ? [targetAssetId] : undefined, receiveDemand, tradeDirection, maxAgeSeconds, limit: 50,
   });
   if (snapshot.status) return { ...snapshot, maxAgeSeconds, records: [] };
-  const { snapshotId, ...coverage } = snapshot.result;
   const records = userId ? snapshot.matches.filter((ad) => ad.userId === userId) : snapshot.matches;
-  return { ...coverage, maxAgeSeconds, records };
+  return { ...snapshot.result, maxAgeSeconds, records };
 }

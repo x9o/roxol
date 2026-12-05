@@ -85,10 +85,11 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
     }
     if (url.pathname.includes("/item-uaids/")) {
       const assetId = url.pathname.split("/").at(-1);
-      const extra = [silverthorn, pinstripe, hp].includes(assetId);
+      const owners = [silverthorn, pinstripe, hp].includes(assetId) ? [{ owner_id: "90002", uaid: "90003" }] : [];
+      if (assetId === pinstripe) owners.push({ owner_id: kegt, uaid: inventories[kegt][pinstripe][0] });
+      if (assetId === hp) owners.push({ owner_id: qwe, uaid: inventories[qwe][hp][0] });
       const limit = Number(url.searchParams.get("limit"));
-      return Response.json({ asset_id: assetId, page: 0, limit, total: Number(extra), hasMore: false,
-        uaids: extra ? [{ owner_id: "90002", uaid: "90003" }] : [] });
+      return Response.json({ asset_id: assetId, page: 0, limit, total: owners.length, hasMore: false, uaids: owners });
     }
     if (url.href === proofUrl) return new Response(pixel);
     if (url.hostname === "discord.com") {
@@ -201,6 +202,56 @@ test("baseline the Morteamori inventory-first fallback through MCP", async (t) =
     assert.equal(result.isError, undefined, JSON.stringify(result.content));
     return result.structuredContent;
   };
+  const discover = (filters) => call("find_outbound_partners", {
+    mode: "inventory_first", myUsername: "@Morteamori", maxOverpay: 3000, ...filters,
+  });
+  const discovery = await discover({ receiveDemand: ["Amazing"] });
+  assert.equal(discovery.mode, "inventory_first");
+  assert.equal(discovery.myInventory.userId, trader);
+  assert.ok(discovery.coverage.ads.snapshotId);
+  assert.ok(discovery.coverage.market.ageSeconds >= 0);
+  assert.equal(discovery.coverage.inventoriesChecked, 4);
+  assert.equal(discovery.coverage.uncheckedAccounts, 0);
+  assert.equal(discovery.partners.some(({ userId }) => userId === xevo), false);
+  const prior = [[owfang, [silverthorn, headphones], 0], [kegt, [pinstripe, verdant], 0], [qwe, [hp], 2000]];
+  for (const [userId, ids, overpay] of prior) {
+    const partner = discovery.partners.find((lead) => lead.userId === userId);
+    const candidate = partner.candidates[0];
+    assert.deepEqual(new Set(candidate.receive.items.map(({ id }) => id)), new Set(ids));
+    assert.equal(candidate.overpay, overpay);
+    assert.deepEqual(candidate.give.items.map(({ id }) => id), [bia]);
+    assert.equal(candidate.direction, ids.length === 1 ? "equal_count" : "downgrade");
+    assert.equal(candidate.demandImprovement, ids.length === 1 ? true : null);
+  }
+  const firstLead = discovery.partners[0];
+  assert.equal(firstLead.userId, owfang);
+  assert.equal(firstLead.candidates[0].adFits[0].match, "broad");
+  assert.equal(firstLead.ads[0].ageSeconds >= 60, true);
+  assert.equal(discovery.partners.find(({ userId }) => userId === kegt).ownerLeads[0].assetId, pinstripe);
+  const beforeWarmDiscovery = requests.length;
+  const repeated = await discover({ receiveDemand: ["Amazing"] });
+  assert.equal(repeated.coverage.ads.snapshotId, discovery.coverage.ads.snapshotId);
+  assert.equal(requests.length, beforeWarmDiscovery);
+  const improvements = await discover({ receiveDemand: ["Amazing"], tradeDirection: "demand_improvement" });
+  assert.deepEqual(improvements.partners.filter(({ candidates }) => candidates.length).map(({ userId }) => userId), [qwe]);
+  const splits = await discover({ receiveDemand: ["Amazing"], tradeDirection: "downgrade" });
+  assert.deepEqual(splits.partners.filter(({ candidates }) => candidates.length).map(({ userId }) => userId), [owfang, kegt]);
+  const bounded = await discover({ myUsername: undefined, myUserId: trader, receiveDemand: ["Amazing"], inventoryLimit: 1 });
+  assert.equal(bounded.coverage.ownerStopReason, "inventoryLimit");
+  assert.ok(bounded.coverage.uncheckedOwnerAssets > 0);
+  const conditional = await discover({ minOverpay: -1000 });
+  const adOnly = conditional.partners[0];
+  assert.equal(adOnly.userId, xevo);
+  assert.equal(adOnly.inventory.httpStatus, 403);
+  assert.equal(adOnly.availability, "ad_only");
+  assert.deepEqual(adOnly.candidates, []);
+  const [conditionalBasket] = adOnly.conditionalBaskets;
+  assert.deepEqual(conditionalBasket.receive.items, [{ id: headphones }, { id: buxeration }, { id: artTie }]);
+  assert.equal(conditionalBasket.adFits[0].match, "exact");
+  const traderAds = await call("search_trade_ads", { receiveDemand: ["Amazing"], tradeDirection: "downgrade" });
+  assert.deepEqual(traderAds.records.map(({ userId }) => userId), [owfang]);
+  assert.deepEqual(traderAds.records[0].traderDirectionTags, ["downgrade"]);
+
   const enriched = (userId, args) => call("get_player_inventory", { userId, includeMarket: true, ...args });
   const mine = await enriched(trader);
   const firstPage = await enriched(owfang, { limit: 1 });

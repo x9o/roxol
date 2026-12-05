@@ -778,7 +778,7 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
   assert.deepEqual(withAdds.candidates, [{
     give: { items: [{ id: "25", uaid: "801" }, { id: "25", uaid: "802" }], robux: 45 },
     receive: { items: [{ id: "27", uaid: "710" }, { id: "28", uaid: "713" }, { id: "28", uaid: "712" }], robux: 45 },
-    giveTotal: 285, receiveTotal: 262, overpay: 23, unknownHoldUaids: ["712"],
+    giveTotal: 285, receiveTotal: 262, overpay: 23, direction: "downgrade", demandImprovement: null, unknownHoldUaids: ["712"],
   }]);
   assert.equal(withAdds.robuxCapFiltered, false);
   assert.deepEqual(withAdds.unfilledRequestedAssetIds, []);
@@ -829,6 +829,26 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     pricesByAssetId: { ...Object.fromEntries(largeInventory.map(({ assetId }) => [assetId, 25])), 27: 100 } });
   assert.equal(truncated.searchTruncated, true);
   assert.equal(truncated.candidates.length, 2);
+  assert.equal(truncated.searchWork.giveBaskets.truncated, true);
+
+  const { receiveAssetIds, giveRobux, receiveRobux, ...adInput } = receiveWithAdds;
+  const ad = { provider: "routility", adId: "repeated-wants",
+    offered: { items: receiveAssetIds.map((id) => ({ id })), robux: receiveRobux },
+    requested: { items: [{ id: "25" }, { id: "25" }], robux: giveRobux } };
+  const auto = await call(outboundTool, { ...adInput, ads: [ad], automaticBaskets: true, tradeDirection: "downgrade" });
+  const [seeded] = auto.candidates;
+  assert.deepEqual(seeded.receive, receiveWithRobux);
+  assert.equal(seeded.overpay, 23);
+  assert.equal(seeded.adFits[0].match, "exact");
+  assert.equal((await call(outboundTool, { ...adInput, ads: [ad], automaticBaskets: true,
+    tradeDirection: "upgrade" })).candidates.length, 0);
+  assert.equal((await call(outboundTool, { ...adInput, ads: [ad], automaticBaskets: true,
+    myAssets: [{ assetId: "25", copies: copies.slice(0, 1) }] })).candidates.length, 0);
+  const changedTerms = await call(outboundTool, { ...receiveWithAdds,
+    ads: [{ ...ad, requested: { ...ad.requested, robux: 44 } }] });
+  assert.equal(changedTerms.candidates[0].adFits[0].match, "mismatch");
+  assert.equal(changedTerms.candidates[0].adFits[0].requestedItemsCovered, true);
+  assert.equal(changedTerms.candidates[0].adFits[0].robuxMatch, false);
 
   const discussionQuery = { items: [{ name: biaName, acronym: "BIA" }, { name: "Antlers", aliases: ["Black Antlers"] }], limit: 1 };
   const discussion = await call("search_community_discussions", discussionQuery);
@@ -1170,7 +1190,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     offered: { items: [{ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }], robux: 200, value: 12000 },
     requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }],
       robux: 0, value: 22000, valueTarget: 44000 },
-    directions: ["upgrade"], requestedTags: ["upgrade"], postedAt: new Date((now - 20) * 1000).toISOString(),
+    directions: ["upgrade"], requestedTags: ["upgrade"], traderDirectionTags: ["downgrade"],
+    traderShape: { direction: "equal_count", demandImprovement: false }, postedAt: new Date((now - 20) * 1000).toISOString(),
     ageSeconds: Math.floor(Date.parse(first.checkedAt) / 1000) - now + 20,
     url: `https://routility.io/trade-ads?offer=${biaId}&want=9`, urlKind: "listing",
   });
@@ -1194,7 +1215,8 @@ test("MCP discovers tools and returns source data, cache hits, and proof coverag
     offered: { items: Array(2).fill({ id: biaId, kind: "asset", name: biaName, rap: 10000, value: 12000 }),
       robux: 100, value: 24000 },
     requested: { items: [{ id: "9", kind: "asset", name: "Other Limited", rap: 22000, value: null }], robux: 0, value: 22000 },
-    directions: ["upgrade"], requestedTagIds: [5],
+    directions: ["upgrade"], requestedTagIds: [5], traderDirectionTags: ["downgrade"],
+    traderShape: { direction: "downgrade", demandImprovement: null },
   }]);
   const fallback = await ads({ maxAgeSeconds: 60, direction: "downgrade" });
   assert.equal(fallback.partial, true);
