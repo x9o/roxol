@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import overpay from "../../extension/shared/proof-overpay.js";
+import { createRotatingDiscordRequest, discordTokens } from "../mcp/discord-request.mjs";
 import { createNevosProofClient, downloadProofImage, proofImage } from "../mcp/proofs.mjs";
 
 const { createDiscordSearch, discordAttachmentKey } = discordSearch;
@@ -12,7 +13,9 @@ const screenshotSampleSize = 8;
 export { discordAttachmentKey };
 
 export async function readDiscordProofs(token, request = fetch) {
-  const result = await createDiscordSearch(token, request)(["BIA", item.name]);
+  const tokens = discordTokens();
+  const searchToken = tokens[0] ?? token;
+  const result = await createDiscordSearch(searchToken, createRotatingDiscordRequest(tokens, request))(["BIA", item.name]);
   return { ...result, status: result.reason && result.records.length ? "incomplete" : result.status };
 }
 
@@ -47,7 +50,7 @@ async function main() {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const token = nevosOnly ? null : process.env.ROXOL_DISCORD_TOKEN?.trim() ||
+  const token = nevosOnly ? null : discordTokens()[0] ||
     (!process.stdin.isTTY && (await text(process.stdin)).trim());
   if (!nevosOnly && !token) {
     console.error("Set ROXOL_DISCORD_TOKEN in tools/mcp/.env or pass the Discord credential on standard input.");

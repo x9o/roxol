@@ -3,6 +3,7 @@ import { z } from "zod";
 import market from "../../extension/background/public-market.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { findItems } from "./data.mjs";
+import { createRotatingDiscordRequest, discordTokens } from "./discord-request.mjs";
 import { rankConversations, readConversations } from "./discussion-conversations.mjs";
 import { createHistoricalDiscussionSearch } from "./historical-discussions.mjs";
 
@@ -163,8 +164,9 @@ function paceSearchRequests(request, intervalMs) {
 
 export function createCommunityDiscussionClient(env = process.env, { request = fetch, enabled = true,
   requestIntervalMs = 500, historicalOptions } = {}) {
-  const token = env.ROXOL_DISCORD_TOKEN?.trim();
-  const pacedRequest = paceSearchRequests(request, requestIntervalMs);
+  const tokens = discordTokens(env);
+  const token = tokens[0];
+  const pacedRequest = paceSearchRequests(createRotatingDiscordRequest(tokens, request), requestIntervalMs);
   const searches = activeChannelSources.map((channelInfo) => ({
     channelInfo,
     search: createDiscordSearch(token, pacedRequest, {

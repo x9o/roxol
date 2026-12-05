@@ -56,6 +56,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
   - [x] Add Rolimon's `value-contributions` and enable only it and `value-discussion`. Keep the other channel definitions disabled.
 - [x] Enable searches on the configured ChatGPT tunnel endpoint.
 - [x] Pace community searches by Discord server, respect cooldowns, and reuse recent or in-flight searches.
+- [x] Rotate two Discord credentials for live proof lookups and community searches so one account's 429 can fail over to the other.
 - [x] Verify live searches in Rolimon's `value-discussion` and `value-contributions`.
 - [x] Expose `get_item_community_discussion` for single-item questions in ChatGPT, with item lookup, alias, date, community, channel, and conversation-limit filters.
 - [x] Add an exact Discord keyword or phrase search with optional item filtering and preserve conversation context.

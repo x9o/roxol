@@ -1846,6 +1846,56 @@ test("community discussions pace requests by guild, retry short limits, and reus
   assert.equal(requestTimes.length, 3);
 });
 
+test("Discord requests rotate tokens after a 429 and keep searching with the remaining account", async () => {
+  const used = [];
+  const env = { ROXOL_DISCORD_TOKEN: "token-a", ROXOL_DISCORD_TOKEN_2: "token-b" };
+  async function request(url, init) {
+    used.push(init.headers.Authorization);
+    if (init.headers.Authorization === "token-a") {
+      return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
+    }
+    const search = new URL(url).pathname.endsWith("/search");
+    return search ? Response.json({ messages: [], total_results: 0 }) : Response.json([]);
+  }
+  const discussions = createCommunityDiscussionClient(env, { requestIntervalMs: 0, request });
+  const discussion = await discussions({ items: [{ name: "BIA" }], limit: 1 });
+  assert.equal(discussion.status, "ok");
+  assert.ok(discussion.sources.every(({ status }) => status === "ok"));
+  const proofs = createDiscordProofClient(env, {
+    request, cacheMs: 0, readItemFeed: async () => new Map([["asset:1", { name: "BIA", acronym: "BIA" }]]),
+  });
+  const proof = await proofs({ kind: "asset", id: "1" });
+  assert.equal(proof.status, "ok");
+  assert.deepEqual([...new Set(used)].sort(), ["token-a", "token-b"]);
+  assert.ok(used.filter((token) => token === "token-a").length >= 1);
+  assert.ok(used.includes("token-b"));
+  const cooled = used.length;
+  await discussions({ items: [{ name: "SKOTN" }], limit: 1 });
+  assert.equal(used.slice(cooled).includes("token-a"), false);
+});
+
+test("Discord requests stay rate limited only after both tokens return 429", async () => {
+  const used = [];
+  const client = createCommunityDiscussionClient({
+    ROXOL_DISCORD_TOKEN: "token-a", ROXOL_DISCORD_TOKEN_2: "token-b",
+  }, {
+    requestIntervalMs: 0,
+    async request(url, init) {
+      used.push(init.headers.Authorization);
+      return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
+    },
+  });
+  const first = await client({ items: [{ name: "BIA" }], limit: 1 });
+  assert.equal(first.partial, true);
+  assert.deepEqual(first.sources.map(({ httpStatus }) => httpStatus), [429, 429]);
+  assert.deepEqual([...new Set(used)].sort(), ["token-a", "token-b"]);
+  const cooled = used.length;
+  const second = await client({ items: [{ name: "SKOTN" }], limit: 1 });
+  assert.equal(second.partial, true);
+  assert.deepEqual(second.sources.map(({ httpStatus }) => httpStatus), [429, 429]);
+  assert.equal(used.length, cooled);
+});
+
 test("community discussions honor a long cooldown across channels in the same guild", async () => {
   const requests = [];
   const client = createCommunityDiscussionClient({ ROXOL_DISCORD_TOKEN: "fixture" }, {

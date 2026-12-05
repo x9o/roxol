@@ -2,14 +2,16 @@ import market from "../../extension/background/public-market.js";
 import targets from "../../extension/shared/market_targets.js";
 import discordSearch from "../../extension/shared/discord-proof-search.js";
 import { proofOrigin, discordAttachment, downloadProofImage } from "./proofs.mjs";
+import { createRotatingDiscordRequest, discordTokens } from "./discord-request.mjs";
 
 const { createDiscordSearch, discordAttachmentKey, searchTerms, matchingPosts } = discordSearch;
 
 export function createDiscordProofClient(env = process.env, {
   request = fetch, readItemFeed = market.readItemFeed, cacheMs = 120_000,
 } = {}) {
-  const token = env.ROXOL_DISCORD_TOKEN?.trim();
-  const scan = createDiscordSearch(token, request);
+  const tokens = discordTokens(env);
+  const token = tokens[0];
+  const scan = createDiscordSearch(token, createRotatingDiscordRequest(tokens, request));
   const results = new Map();
   const images = new Map();
   const refreshing = new Map();
