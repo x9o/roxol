@@ -174,6 +174,7 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
    - [x] Add inventory-first partner discovery, trader-side demand and direction filters, automatic receive baskets, and advertised basket fit checks.
    - [x] Update the outbound skill and ZIP to screen indexed proofs first and open images for cited, decision-changing, or conflicting proofs.
    - [x] Default the outbound skill to a profit-first search and replay a positive listed-Value candidate separately from demand upgrades.
+   - [x] Teach the downgrade-to-upgrade profit cycle, OP and lowballing, and other outbound strategies in the skill and ZIP.
    - [ ] Refresh relevant ads, improve partial-result handling, and reduce proof review work.
    - [ ] Replay the Morteamori scenario and verify existing outbound modes with the packaged skill.
 
