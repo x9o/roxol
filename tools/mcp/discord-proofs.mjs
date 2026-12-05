@@ -22,7 +22,7 @@ export function createDiscordProofClient(env = process.env, {
       const [, , , attachmentId] = discordAttachmentKey(url).split("/");
       const reference = `discord-attachment:${post.postId}:${attachmentId}`;
       images.delete(reference);
-      images.set(reference, { url, terms });
+      images.set(reference, { url, terms, postedAt: post.postedAt });
       if (images.size > 4000) images.delete(images.keys().next().value);
       return reference;
     }))];
@@ -56,10 +56,10 @@ export function createDiscordProofClient(env = process.env, {
     if (!discordAttachment.test(reference)) return null;
     const known = images.get(reference);
     if (!known) return null;
-    const download = (url) => downloadProofImage(url, { credentials: "omit", redirect: "error",
+    const download = ({ url, postedAt }) => downloadProofImage(url, { credentials: "omit", redirect: "error",
       signal: AbortSignal.timeout(8_000) }, request)
-      .then((image) => image && { ...image, imageUrl: url }).catch(() => null);
-    const image = await download(known.url);
+      .then((image) => image && { ...image, imageUrl: url, postedAt }).catch(() => null);
+    const image = await download(known);
     if (image) return image;
 
     const key = JSON.stringify(known.terms);
@@ -69,8 +69,21 @@ export function createDiscordProofClient(env = process.env, {
     }
     await refreshing.get(key);
     const refreshed = images.get(reference);
-    return refreshed && refreshed.url !== known.url ? download(refreshed.url) : null;
+    return refreshed && refreshed.url !== known.url ? download(refreshed) : null;
   }
 
-  return Object.assign(readLiveProofs, { readImage });
+  function restoreAttachments({ records, searches }) {
+    for (const post of records) {
+      for (const { attachment, imageUrl } of post.attachmentLinks ?? []) {
+        const [, , , attachmentId] = (discordAttachmentKey(imageUrl) ?? "").split("/");
+        if (attachment !== `discord-attachment:${post.postId}:${attachmentId}` ||
+            !discordAttachment.test(attachment) || images.has(attachment)) continue;
+        images.set(attachment, { url: imageUrl, postedAt: post.postedAt, terms: searches.map(({ term }) => term) });
+        if (images.size > 4000) images.delete(images.keys().next().value);
+      }
+    }
+  }
+
+  return Object.assign(readLiveProofs, { readImage, restoreAttachments,
+    attachmentUrl: (reference) => images.get(reference)?.url });
 }

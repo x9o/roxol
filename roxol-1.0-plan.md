@@ -31,6 +31,8 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Return structured upgrade or downgrade direction for comparable proofs.
 - [x] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
 - [x] Return median OP, OP range, and lowball frequency in MCP proof results.
+- [x] Persist Discord proof search results, refresh recently used items hourly, and retain the last usable snapshot on refresh failure.
+- [x] Reuse reviewed proof terms and original screenshots across MCP clients, restrict review submissions to authenticated reviewers, and refresh both trading skill packages. Recalculate OP from proof baskets with the applicable pricing basis.
 
 ### `get_copy_history`
 

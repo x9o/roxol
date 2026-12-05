@@ -216,8 +216,8 @@ export function sourceIndex() {
   const indexed = new Map();
   return {
     sources,
-    ref({ source: url, status, checkedAt, httpStatus, reason, message, partial }) {
-      const metadata = { url, status, checkedAt: checkedAt ?? undefined, httpStatus, reason, message, partial };
+    ref({ source: url, status, checkedAt, httpStatus, reason, message, partial, cache }) {
+      const metadata = { url, status, checkedAt: checkedAt ?? undefined, httpStatus, reason, message, partial, cache };
       const key = JSON.stringify(metadata);
       if (!indexed.has(key)) {
         indexed.set(key, sources.length);
@@ -377,8 +377,9 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
     }
   }
   const keys = [item, ...equivalents].map(keyOf);
+  const proofTime = (row) => row.completedAtReported ?? row.postedAt;
   const reviewed = keys.flatMap((key) => proofs?.byItem.get(key) ?? [])
-    .sort((a, b) => b.completedAtReported.localeCompare(a.completedAtReported) || b.postId.localeCompare(a.postId));
+    .sort((a, b) => proofTime(b).localeCompare(proofTime(a)) || b.postId.localeCompare(a.postId));
   const indexed = new Map();
   for (const record of keys.flatMap((key) => screenshots?.byItem.get(key) ?? [])) {
     indexed.set(record.postId, { postId: record.postId, postedAt: record.postedAt });
@@ -391,7 +392,7 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
   if (liveRecords.length || discord.status === "ok" && !reviewed.length && !indexed.size) {
     const posts = new Map();
     for (const record of reviewed) {
-      if (!posts.has(record.postId)) posts.set(record.postId, { postedAt: record.completedAtReported, ...record });
+      if (!posts.has(record.postId)) posts.set(record.postId, { postedAt: proofTime(record), ...record });
     }
     for (const record of indexed.values()) {
       if (!posts.has(record.postId)) posts.set(record.postId, record);
@@ -406,7 +407,7 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
       providerCount: count(providerCount) };
   } else {
     const source = proofOrigin.url;
-    if (!proofs && !indexed.size) {
+    if ((!proofs || proofs.cacheOnly && !reviewed.length) && !indexed.size) {
       return { item, source, proofOrigin, status: "unavailable", reason: discord.reason, discord: provider,
         ...(provider.partial ? { partial: true } : {}) };
     }

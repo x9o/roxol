@@ -172,8 +172,9 @@ export async function comparableOverpay({ given, received, proofRecords, feed, t
     let excluded = false;
     for (const proof of parsed) {
       const hashes = proofHashes(proof);
-      const reviewedDate = proof === review || hashes.some((hash) => reviewedHashes.includes(hash));
-      const proofTradeId = proof.tradeId ?? (reviewedDate ? review.tradeId : null);
+      const associatedReview = proof === review || hashes.some((hash) => reviewedHashes.includes(hash));
+      const reviewedDate = associatedReview && review.completedAtReported != null;
+      const proofTradeId = proof.tradeId ?? (associatedReview ? review.tradeId : null);
       const keys = hashes.map((hash) => `image:${hash}`);
       if (proofTradeId) keys.push(`trade:${proofTradeId}`);
       if (tradeId && proofTradeId === tradeId) {

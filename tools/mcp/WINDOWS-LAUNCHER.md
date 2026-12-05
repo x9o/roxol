@@ -19,6 +19,12 @@ The same hostname works across launcher restarts and PC reboots. If `ROXOL_NGROK
 
 The launcher uses port `8788` by default. The Roxol server loads `ROXOL_DISCORD_TOKEN` from the Git-ignored `tools/mcp/.env`. If you saved the credential for the BIA comparison, restart the launcher to use it for MCP proofs. [Token setup](README.md#trade-proofs)
 
+## Proof cache and reviewers
+
+Roxol stores proof search results and submitted screenshot reviews under `%LOCALAPPDATA%\Roxol\proof-cache`. Set `ROXOL_PROOF_CACHE_DIR` in `tools/mcp/.env` to use a different directory. The same cache is reused across launcher restarts. Roxol refreshes searches after an hour for items used within the past day while the server runs. Read results include the refresh timestamp and stale status for cached searches. Trade context prices proof baskets using the market feed at request time.
+
+The public tunnel and the existing no-auth ChatGPT connection can read cached proofs. To enable review submissions, set `ROXOL_PROOF_REVIEW_TOKEN` to a randomly generated secret in `tools/mcp/.env` and restart. Configure the trusted MCP client to send that secret in its `Authorization: Bearer` header. Only matching requests discover and can call `record_reviewed_proof`. Keep the token in the server and client configuration. Existing reviewed-proof exports are loaded alongside new reviews.
+
 ## Stop or restart
 
 Close the launcher window or press **Ctrl+C** to stop Roxol and its tunnel. If Windows asks whether to terminate the batch job after **Ctrl+C**, type **Y**. The launcher cleans up both processes on exit, including when ngrok is installed from the Microsoft Store. Double-click the launcher again to restart both.

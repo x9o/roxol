@@ -1,5 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { homedir } from "node:os";
+import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -8,8 +10,9 @@ import market from "../../extension/background/public-market.js";
 import { createMarketProxyFetch, loadMarketProxies } from "./market-proxies.mjs";
 import { findItems, getCopyHistory, getItemStats, tradeObservations, tradeProofs } from "./data.mjs";
 import targets from "../../extension/shared/market_targets.js";
-import { createFaceAliases, loadProofs, proofAttachment, proofOrigin, withProofDirection } from "./proofs.mjs";
+import { createFaceAliases, discordAttachment, loadProofs, proofAttachment, proofOrigin, withProofDirection } from "./proofs.mjs";
 import { createDiscordProofClient } from "./discord-proofs.mjs";
+import { cacheProofSearch, openProofCache } from "./proof-cache.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { tradeContext, tradeContextInput } from "./trade-context.mjs";
 import { searchLimiteds, searchLimitedsInput } from "./search-limiteds.mjs";
@@ -38,13 +41,28 @@ const limit = z.number().int().min(1).max(50).default(20);
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const proofLinkInstructions = "When linking a proof, use the matching attachmentLinks entry's imageUrl as the Markdown destination so it opens the screenshot directly. " +
   "Keep the full URL, including its query string. If no screenshot link is available, say so and reserve discordUrl for separately labeled post links.";
+const reviewBasket = z.array(z.strictObject({ ...target, quantity: z.number().int().min(1).max(4) }))
+  .min(1).max(4).refine((items) => items.reduce((total, { quantity }) => total + quantity, 0) <= 4,
+    "A trade basket can contain up to four copies.");
+const robuxAmount = z.number().int().nonnegative().nullable();
+const proofReviewInput = z.strictObject({
+  attachment: z.string().regex(discordAttachment),
+  completed: z.literal(true),
+  completedAtReported: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable(),
+  offsetMinutes: z.number().int().min(-720).max(840).optional(),
+  baskets: z.tuple([reviewBasket, reviewBasket]),
+  robux: z.tuple([robuxAmount, robuxAmount]),
+  robuxBasis: z.enum(["offered", "after_fee", "unknown"]),
+  tradeId: id.optional(),
+});
+const credentialDigest = (secret) => createHash("sha256").update(secret).digest();
 
-function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscussions) {
+function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscussions, recordReview) {
   const server = new McpServer({ name: "roxol-market-data", version: "1.0.0" }, {
     instructions: "Find item IDs with find_items. Source statuses and timestamps describe each provider independently. " +
       `RoUtility trades are ownership-transfer observations. In user-facing answers, refer to user-reported proof posts as proofed trades from the ${proofOrigin.name}. ` +
       proofLinkInstructions + " " +
-      "Use get_trade_proof_image to open an attachment from get_trade_proofs and read both offers and any Robux directly from the image in your chat client. Label proof W/L by its screenshot price field and leave any null fee-adjusted result unknown. " +
+      "Reuse reviewed proof records for comparable trade evidence. When reviewing a new proof, open its attachment with get_trade_proof_image and read both offers and any Robux. If record_reviewed_proof is available, submit the verified terms of completed public proofs for reuse. Leave any null fee-adjusted result unknown. " +
       "Prices and history use Robux unless a field explicitly names another currency.",
   });
 
@@ -123,6 +141,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
   register("get_trade_proofs", `Find proofed trades from the ${proofOrigin.name} by item ID, name, or acronym, including indexed screenshots and equivalent legacy face or bundle IDs. Credit the channel. ` +
     proofLinkInstructions + " " +
     "Reviewed proofs and indexed screenshots include direction in basket order, from the perspective of the trader giving each basket. A one-for-many trade is a downgrade for the side giving one item and an upgrade for the side giving multiple items. Direction is null for other basket shapes. " +
+    "Reuse reviewed records when the terms cover the comparison. discord.cache shows when cached posts were fetched and whether a refresh is due. OP is recalculated from the proof records using the current price feed. " +
     "Use comparableProofs.records to count each known trade once. Groups link reviewed proofs and indexed screenshots by shared image hash or Roblox trade ID and appear on the page containing their representative post. Total, evidenceCount, and conflictingGroups describe the full matched set. The top-level records retain the original posts. " +
     "comparableProofs.overpayStats summarizes signed OP for the full matched set before pagination. OP is received minus given from the side giving the searched item, using current Rolimon's Value or RAP and fee-adjusted Robux. Lowball frequency is the fraction of priced trades below zero. Missing or conflicting amounts are unpriced. " +
     "For practical overpay analysis, 3–5 recent, independent and comparable trade proofs with consistent overpays are generally sufficient for moderate confidence. " +
@@ -164,19 +183,36 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     return { content: [{ type: "image", data: image.bytes.toString("base64"), mimeType }],
       structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}) } };
   });
+  if (recordReview) {
+    server.registerTool("record_reviewed_proof", {
+      description: "Save the visually verified terms of one completed public Roxol Discord proof for reuse by other MCP clients. " +
+        "Open the attachment with get_trade_proof_image and confirm completion before submitting. Keep both baskets and Robux in the same order. " +
+        "Use null for an unknown Robux amount or completion date, and unknown for an unclear fee basis. Never substitute the post date for the completion date. " +
+        "Repeated submissions for the same post keep the first review.",
+      inputSchema: proofReviewInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async (args) => {
+      const result = await recordReview(args, readLiveProofs.readImage);
+      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result,
+        ...(result.status === "image_unavailable" ? { isError: true } : {}) };
+    });
+  }
   return server;
 }
 
 export function createRoxolServer({ proofs = null, publicHost, proofEnv = process.env,
   readLiveProofs = createDiscordProofClient(proofEnv), readAliases = createFaceAliases(), screenshots,
-  readDiscussions = createCommunityDiscussionClient(proofEnv) } = {}) {
+  readDiscussions = createCommunityDiscussionClient(proofEnv), proofCache } = {}) {
   const instanceId = randomUUID();
+  const cachedProofs = proofCache && cacheProofSearch(readLiveProofs, proofCache);
+  const reviewToken = proofEnv.ROXOL_PROOF_REVIEW_TOKEN?.trim();
+  const reviewer = reviewToken && credentialDigest(reviewToken);
   const proofOptions = { readAliases, screenshots };
   const unavailableDiscussions = createCommunityDiscussionClient({}, { enabled: false });
   const allowedHosts = new Set(["127.0.0.1", "localhost", publicHost?.toLowerCase()].filter(Boolean));
   const allowedOrigins = new Set(["https://chatgpt.com", "https://chat.openai.com"]);
   if (publicHost) allowedOrigins.add(`https://${publicHost.toLowerCase()}`);
-  return createServer(async (req, res) => {
+  const http = createServer(async (req, res) => {
     const host = req.headers.host?.toLowerCase().replace(/:\d+$/, "");
     if (!allowedHosts.has(host) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) {
       res.writeHead(403).end();
@@ -193,8 +229,11 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
     }
     const local = !publicHost && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) &&
       !["forwarded", "x-forwarded-for", "x-forwarded-host", "cf-connecting-ip"].some((header) => req.headers[header]);
-    const server = createMcp(proofs, readLiveProofs, proofOptions, instanceId,
-      publicHost || local ? readDiscussions : unavailableDiscussions);
+    const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    const recordReview = reviewer && bearer && timingSafeEqual(reviewer, credentialDigest(bearer))
+      ? proofCache?.recordReview : undefined;
+    const server = createMcp(proofCache?.proofs ?? proofs, cachedProofs ?? readLiveProofs, proofOptions, instanceId,
+      publicHost || local ? readDiscussions : unavailableDiscussions, recordReview);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.once("close", () => void server.close());
     try {
@@ -208,6 +247,18 @@ export function createRoxolServer({ proofs = null, publicHost, proofEnv = proces
       }));
     }
   });
+  if (cachedProofs) {
+    let timer;
+    http.once("listening", () => {
+      void cachedProofs.refreshActive();
+      timer = setInterval(cachedProofs.refreshActive, 60_000).unref();
+    });
+    http.once("close", () => {
+      clearInterval(timer);
+      cachedProofs.stop();
+    });
+  }
+  return http;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -230,7 +281,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     loadProofs(process.env.ROXOL_MCP_PUBLIC_PROOFS),
     createScreenshotIndex(process.env.ROXOL_PROOF_INDEX_DIR ?? fileURLToPath(new URL(".proof-screenshots", import.meta.url))),
   ]);
-  createRoxolServer({ proofs, publicHost, readLiveProofs, readAliases, screenshots }).listen(port, host, () => {
+  const proofCache = await openProofCache(process.env.ROXOL_PROOF_CACHE_DIR ??
+    path.join(process.env.LOCALAPPDATA ?? homedir(), "Roxol", "proof-cache"), proofs);
+  createRoxolServer({ proofs, publicHost, readLiveProofs, readAliases, screenshots, proofCache }).listen(port, host, () => {
     console.log(`Roxol MCP listening at http://${host}:${port}/mcp`);
   });
 }

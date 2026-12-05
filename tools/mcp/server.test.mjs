@@ -12,8 +12,125 @@ import { createDiscordProofClient } from "./discord-proofs.mjs";
 import { createCommunityDiscussionClient, getItemCommunityDiscussion } from "./community-discussions.mjs";
 import { createScreenshotIndex } from "./proof-screenshots.mjs";
 import { createRoxolServer } from "./server.mjs";
+import { cacheProofSearch, openProofCache } from "./proof-cache.mjs";
 import { comparableOverpay } from "./comparable-overpay.mjs";
 import { tradeContextInput } from "./trade-context.mjs";
+
+test("proof searches survive restart and failed refreshes keep usable posts", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "roxol-proof-cache-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let now = Date.now();
+  const clock = () => now;
+  const item = { kind: "asset", id: "42" };
+  const post = { postId: "1450000000000000000", content: "Original caption", attachments: [] };
+  const result = { status: "ok", records: [post], checkedAt: new Date(now).toISOString() };
+  let upstream = result;
+  let calls = 0;
+  const live = async () => { calls++; return upstream; };
+  let read = cacheProofSearch(live, await openProofCache(directory, null, clock), { now: clock });
+  await Promise.all([read(item), read(item)]);
+  assert.equal(calls, 1);
+
+  read = cacheProofSearch(live, await openProofCache(directory, null, clock), { now: clock });
+  const cached = await read(item);
+  assert.deepEqual(cached.records, [post]);
+  assert.deepEqual(cached.cache, { refreshedAt: result.checkedAt, stale: false });
+  assert.equal(calls, 1);
+
+  upstream = { status: "unavailable", reason: "rate_limited", httpStatus: 429 };
+  now += 3_600_000;
+  await read.refreshActive();
+  const stale = await read(item);
+  assert.equal(stale.cache.stale, true);
+  assert.equal(stale.cache.refreshError, "rate_limited");
+  assert.deepEqual(stale.records, [post]);
+  assert.equal(calls, 2);
+
+  now += 60_000;
+  upstream = { ...result, checkedAt: new Date(now).toISOString(), records: [{ ...post, content: "New caption" }] };
+  await read.refreshActive();
+  assert.deepEqual((await read(item)).records, upstream.records);
+  assert.equal(calls, 3);
+});
+
+test("only a trusted MCP client can save reviews and later clients can reuse the proof", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "roxol-proof-review-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const postId = "1450000000000000000";
+  const attachment = `discord-attachment:${postId}:1500000000000000001`;
+  const bytes = Buffer.from("89504e470d0a1a0a", "hex");
+  const imageUrl = "https://cdn.discordapp.com/attachments/535250426061258753/1500000000000000001/proof.png";
+  const postedAt = new Date().toISOString();
+  const proofEnv = { ROXOL_PROOF_REVIEW_TOKEN: "fixture-review-secret" };
+  const readAliases = async () => null;
+  let server;
+  t.after(() => server?.close());
+  async function start(readImage) {
+    const readLiveProofs = Object.assign(async () => ({ status: "unavailable" }), { readImage });
+    server = createRoxolServer({ proofEnv, readLiveProofs, readAliases, proofCache: await openProofCache(directory) });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  }
+
+  async function connect(token) {
+    const client = new Client({ name: "review-fixture", version: "1" });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.address().port}/mcp`),
+      token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : {});
+    await client.connect(transport);
+    t.after(() => client.close());
+    return client;
+  }
+
+  let imageReads = 0;
+  await start(async (id) => {
+    imageReads++;
+    return id === attachment ? { mime: "png", bytes, imageUrl, postedAt } : null;
+  });
+  const reviewer = await connect(proofEnv.ROXOL_PROOF_REVIEW_TOKEN);
+  const untrusted = await connect("wrong-secret");
+  const tool = "record_reviewed_proof";
+  assert.ok((await reviewer.listTools()).tools.some(({ name }) => name === tool));
+  assert.ok(!(await untrusted.listTools()).tools.some(({ name }) => name === tool));
+  const args = { attachment, completed: true, completedAtReported: null,
+    baskets: [[{ id: "42", quantity: 1 }], [{ id: "99", quantity: 1 }]], robux: [0, 50], robuxBasis: "offered" };
+  const submit = (client) => client.callTool({ name: tool, arguments: args });
+  assert.equal((await submit(untrusted)).isError, true);
+  assert.equal((await reviewer.callTool({ name: "get_trade_proof_image", arguments: { attachment } })).isError, undefined);
+  const results = await Promise.all([submit(reviewer), submit(reviewer)]);
+  assert.deepEqual(results.map(({ structuredContent }) => structuredContent.status).sort(), ["already_reviewed", "saved"]);
+  assert.equal(imageReads, 1);
+  await reviewer.close();
+  await untrusted.close();
+  await new Promise((resolve) => server.close(resolve));
+
+  await start(async () => { throw new Error("Saved proof should not need the upstream image"); });
+  const reader = await connect();
+  // Both sides of the proof are indexed. Use the proof context merge without live market pricing.
+  const stored = await openProofCache(directory);
+  for (const id of ["42", "99"]) {
+    const item = { kind: "asset", id };
+    const data = await tradeProofs(stored.proofs, item, { page: 1, limit: 10 }, async () => ({ status: "unavailable" }));
+    assert.equal(data.records[0].postId, postId);
+    assert.equal(data.records[0].completedAtReported, null);
+    assert.equal(data.records[0].postedAt, postedAt);
+    assert.deepEqual(data.records[0].afterFees.netRobux, [35, -50]);
+  }
+  const image = await reader.callTool({ name: "get_trade_proof_image", arguments: { attachment } });
+  assert.equal(image.content[0].data, bytes.toString("base64"));
+
+  const proofRecords = new Map([[postId, stored.proofs.byItem.get("asset:42")[0]]]);
+  const side = (id) => ({ robux: 0, items: [{ item: `asset:${id}`, quantity: 1 }] });
+  const checkedAt = Date.now();
+  const feed = new Map([["asset:42", { value: 1000, checkedAt }], ["asset:99", { value: 1200, checkedAt }]]);
+  const input = { given: side("42"), received: side("99"), proofRecords, feed,
+    readHistory: async () => { throw new Error("Proof without a completion date should not fetch dated prices"); } };
+  const before = await comparableOverpay(input);
+  feed.set("asset:99", { value: 1400, checkedAt });
+  const repriced = await comparableOverpay(input);
+  assert.equal(before.median, 235);
+  assert.equal(repriced.median, 435);
+  assert.equal(repriced.samples[0].dateBasis, "discord_post");
+  assert.equal(repriced.historicalOverpay.sampleSize, 0);
+});
 
 test("MCP discovers tools and returns source data, cache hits, and proof coverage", async (t) => {
   const assetId = "439945661";
@@ -2181,7 +2298,7 @@ test("MCP retries an empty legacy face lookup with its mapped bundle name in Dis
   }
 });
 
-test("Discord proof images refresh a signed URL without changing its attachment reference", async () => {
+test("Discord proof images refresh a signed URL restored from a cached proof", async () => {
   const channelId = "535250426061258753";
   const postId = "1575118416581230723";
   const attachmentId = "1575118416229175408";
@@ -2205,23 +2322,25 @@ test("Discord proof images refresh a signed URL without changing its attachment 
     return url.search === "?sig=2" ? new Response(null, { status: 403 })
       : new Response(Buffer.from("89504e470d0a1a0a", "hex"));
   };
-  const readProofs = createDiscordProofClient({ ROXOL_DISCORD_TOKEN: "fixture-token" }, {
+  const makeClient = () => createDiscordProofClient({ ROXOL_DISCORD_TOKEN: "fixture-token" }, {
     request, readItemFeed: async () => new Map([["asset:1", { name: "Fixture Item" }]]),
   });
   const item = { kind: "asset", id: "1" };
-  const result = await readProofs(item);
+  const result = await makeClient()(item);
   assert.equal(result.partial, false);
   assert.equal(result.count, 1);
   const [reference] = result.records[0].attachments;
   assert.equal(reference, `discord-attachment:${postId}:${attachmentId}`);
   assert.deepEqual(result.records[0].attachmentLinks, [{ attachment: reference, imageUrl: `${imageUrl}?sig=2` }]);
+  const readProofs = makeClient();
+  readProofs.restoreAttachments(result);
   assert.equal(await readProofs.readImage(imageUrl), null);
   const image = await readProofs.readImage(reference);
   assert.equal(image.mime, "png");
   assert.equal(image.imageUrl, `${imageUrl}?sig=3`);
   assert.deepEqual(downloaded, [`${imageUrl}?sig=2`, `${imageUrl}?sig=3`]);
-  assert.deepEqual((await readProofs(item)).records[0].attachmentLinks,
-    [{ attachment: reference, imageUrl: `${imageUrl}?sig=3` }]);
+  readProofs.restoreAttachments(result);
+  assert.equal(readProofs.attachmentUrl(reference), `${imageUrl}?sig=3`);
   assert.equal(searches, 3);
 });
 
