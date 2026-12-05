@@ -1,6 +1,6 @@
 ---
 name: roxol-outbound-trading
-description: Find and rank Roblox Limiteds offers for manual review. Use for target-first searches, offers to a named partner, or ranking shortlisted partner-and-offer pairs with the Roxol MCP connector.
+description: Find and rank Roblox Limiteds offers for manual review. Use when a trader wants to upgrade or downgrade their inventory, names a target item or partner, or supplies a shortlist to rank with the Roxol MCP connector.
 ---
 
 # Roxol outbound trading
@@ -8,7 +8,8 @@ description: Find and rank Roblox Limiteds offers for manual review. Use for tar
 ## Build or take the shortlist
 
 - Use a supplied shortlist when it identifies the partner and both baskets. Preserve the user's target, inventory constraints, goal, and maximum overpay. Default to preserving Value and onward trade liquidity when the user gives no other goal.
-- For discovery, call `find_outbound_partners` with the user's Roblox user ID and either a partner identifier or a target asset ID. Resolve item names with `find_items` and exact usernames with `get_player_inventory` when needed. Check both inventories, the partner's ads, and discovery coverage. Owner pages and ads can identify a lead. Use inventory observations for the actual candidate copies.
+- For an inventory-first request, such as “downgrade whatever I have into High or Amazing demand,” follow the [inventory-first workflow](references/inventory-first.md). Use the named-partner path if the user names a counterparty and the target-first path if they name an item they want to receive.
+- For named-partner or target-first discovery, call `find_outbound_partners` with the trader's Roblox user ID and either a partner identifier or a target asset ID. Resolve item names with `find_items` and exact usernames with `get_player_inventory` when needed. Check both inventories, the partner's ads, and discovery coverage. Owner pages and ads can identify a lead. Use inventory observations for the actual candidate copies.
 - Call `build_outbound_candidates` per partner with `myInventory.assets`, `partner.inventory.assets`, a consistent map of current prices, and a bounded overpay range. Use assigned Rolimon's Value with labeled common RAP fallbacks unless the user specifies another basis. Resolve prices through the connector. Use the returned overpay order to start a shortlist and retain offers with materially different partner fit or item quality.
 - For a requested basket with adds, pass all desired copies in `receiveAssetIds`, including the main item. Repeat an ID for multiple copies. Up to four copies per side are supported. Target-filtered discovery inventories cover only the main asset. Use `get_player_inventory` filtered by each add's asset ID and merge the observed asset rows for that partner. An unfilled required copy makes the exact basket unavailable. Preserve the one-copy default when no requested basket is specified.
 - Use `giveRobux` and `receiveRobux` for fixed gross amounts on the corresponding sides. Default to zero when Robux is outside the requested terms. Supply current RAP in `rapByAssetId` for the items on each side that adds Robux. The estimated cap compares that side's after-fee Robux with half its item RAP. Flag missing RAP, a cap rejection, or a truncated search if it limits results. Check the final amount and balance manually. State the full Robux the user would give and both the gross and after-fee Robux they would receive. Pass the returned gross amounts unchanged to trade context.

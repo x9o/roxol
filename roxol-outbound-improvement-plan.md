@@ -17,8 +17,24 @@ A request to upgrade or downgrade an inventory into High or Amazing demand can s
 ### 1. Document the fallback and baseline the trial
 
 - [x] Review the supplied Grokbot run against the repository and record the gaps and acceptance criteria.
-- [ ] Update the outbound skill to route no-target requests through inventory-first discovery. Until MCP support ships, document how to resolve the account, seed eligible items with `search_limiteds` and recent ads, check both inventories, and pass complete `receiveAssetIds` for splits. Use available tools and disclose any coverage gap that changes the result.
-- [ ] Capture a replay fixture from the reported scenario and record the baseline number of MCP calls, upstream requests by provider, proof images opened, elapsed time, and checked versus discovered accounts. Use repeatable fixtures for before-and-after comparisons and record cold and warm runs separately.
+- [x] Update the outbound skill to route no-target requests through inventory-first discovery. Until MCP support ships, document how to resolve the account, seed eligible items with `search_limiteds` and recent ads, check both inventories, and pass complete `receiveAssetIds` for splits. Use available tools and disclose any coverage gap that changes the result.
+- [x] Capture a replay fixture from the reported scenario and record the baseline number of MCP calls, upstream requests by provider, proof images opened, elapsed time, and checked versus discovered accounts. Use repeatable fixtures for before-and-after comparisons and record cold and warm runs separately.
+
+#### Baseline
+
+Run `node tools/mcp/outbound-replay.test.mjs` from the workspace root. It exercises the current MCP server with mocked providers and manually seeded baskets from the report. The standalone run recorded:
+
+| Measure | Cold cache | Warm cache |
+| --- | ---: | ---: |
+| MCP tool calls | 24 | 24 |
+| Mocked upstream requests | 78 | 1 |
+| Elapsed time | 139 ms | 58 ms |
+| Proof images retrieved | 1 | 1 |
+| Inventory leads checked / discovered | 4 / 8 | 4 / 8 |
+
+Cold requests by provider were Rolimon’s 28 (8 API, 20 web), Roblox 20 (1 Catalog, 19 Economy), RoUtility 24, Rotility 1, and Discord 5 (4 search, 1 CDN). The warm pass made one Discord CDN request. Lead counts are summed across target searches plus the ad-only lookup, so accounts can appear under multiple targets. The warm cache was reused in the same process.
+
+The fixture reproduced Value OP of 0, 0, and 2,000 across the three observed baskets. It also exercised xevokr’s 403, Discord search 429, and a separate post-cache refresh that returned 403 for owfang. The proof image was a synthetic attachment for counting retrievals. The elapsed times measure local replay, and the transcript contains no complete Grokbot call trace for a direct comparison. The replay leaves the demand timeout and proof parsing checks for the later reliability work.
 
 ### 2. Enrich the inventory snapshot
 
@@ -56,5 +72,6 @@ A request to upgrade or downgrade an inventory into High or Amazing demand can s
 | Date | Completed | Evidence |
 | --- | --- | --- |
 | 2026-12-05 | Reviewed current outbound tools and skill, created the phased tracker, and linked it from the Roxol 1.0 checklist. | Repository review and supplied Grokbot transcript. Implementation and replay remain open. |
+| 2026-12-05 | Completed step 1. Documented and packaged the fallback, and measured the current workflow. | `node tools/mcp/outbound-replay.test.mjs`, all existing MCP fixture files, and ZIP link checks passed. |
 
 Check off each task after its verification passes. Add the date, commit, and fixture or live-check result to this log, and update the corresponding entry in [the Roxol 1.0 plan](roxol-1.0-plan.md) in the same commit.
