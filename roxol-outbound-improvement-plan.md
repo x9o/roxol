@@ -2,7 +2,7 @@
 
 ## Outcome
 
-A request to upgrade or downgrade an inventory into High or Amazing demand can start with a Roblox username or user ID. Roxol scans public inventory, checks ad terms, and ranks proposals for manual review using item quality, OP, and comparable trades. Exact-copy checks come last and can add a brief footnote about executing a ranked offer. Preserve target-first, named-partner, and supplied-shortlist workflows. Run a bounded scan on demand or through a separately requested schedule. Keep session-backed eligibility and hold checks for a later project.
+A request to upgrade or downgrade an inventory into High or Amazing demand can start with a Roblox username or user ID. Roxol scans public inventory, checks ad terms, and ranks proposals for manual review using item quality, OP, and comparable trades. Preserve target-first, named-partner, and supplied-shortlist workflows. Run a bounded scan on demand or through a separately requested schedule. Keep session-backed eligibility and hold checks for a later project.
 
 ## Current behavior
 
@@ -54,27 +54,21 @@ Call `find_outbound_partners` with `mode: "inventory_first"` and either `myUsern
 
 Use `automaticBaskets: true` and supply partner `ads` to seed the builder. Check `searchWork` for the per-stage work cap and `resultTruncated` when the response omits qualifying results. Use `tradeDirection` for the trader's perspective in all three tools. Ad search also supports its existing advertiser-side `direction` filter. An equal-count basket improves demand when all tiers are known and sorted receive tiers are at least as high as the respective give tiers, with at least one higher.
 
-### 4. Refresh ad evidence and handle provider failures
+### 4. Handle stale ads and provider outages
 
-- [ ] Refresh relevant ads in batches when their status or terms could change the offer. Distinguish an active ad, a removed ad, and a provider failure. Record when the ad was observed.
-- [ ] On inventory 403s, preserve the last good observation with its age and validate the account identity of any public fallback. Keep stale observations conditional and honor explicit private inventory results.
-- [ ] Reuse existing Discord cooldown handling where applicable. Respect `Retry-After` within a bounded request budget, share cooldown and cached results across matching lookups, and return usable partial results when a provider remains unavailable. Test failures separately from a successful search that finds zero matches.
+- [ ] Refresh an ad when its current terms could change an offer. Report whether it is active, removed, or unavailable to check.
+- [ ] Keep usable results when a provider fails. Label last successful observations with their age, respect retry limits, and distinguish an incomplete search from a successful search with zero matches.
 
-### 5. Improve proof coverage and rank offers
+### 5. Improve proof coverage, rank offers, and package the skill
 
 - [ ] Classify unparsed mid-tier proof failures before changing the parser. Improve structured indexing for supported exact baskets, including repeated copies, direction, completion, and gross and fee-adjusted Robux. Keep exact and nearby comparisons distinct. Use indexed evidence to prioritize images and retain direct screenshot review for any proof used as a verified benchmark.
 - [ ] Fetch detailed trade context for distinct shortlisted baskets, share item evidence across offers, and open only proof images that can change ranking or OP. Present a supported opening and a separately supported maximum when available within the trader’s cap.
-
-### 6. Check exact copies last and package the skill
-
-- [ ] Finalize the market verdict, ranking, and OP before checking exact UAIDs. Check copy history and refresh intended copies only for offers being presented. Batch refreshes by account and distinguish observed copies, copies missing from a complete fresh snapshot, and copies unconfirmed after a partial or failed refresh. Require matching account and copy IDs for any fallback. Keep the verdict, ranking, and OP fixed across UAID outcomes. If a finding affects execution, mention it in one brief footnote after the offer.
 - [ ] Update the repo skill and installable ZIP. Verify the package resolves its shared references and test inventory-first, target-first, named-partner, and supplied-shortlist requests. Offers remain proposals for manual review.
 
 ## Acceptance and verification
 
 - [x] Replay the reported Morteamori inventory using historical fixture data. Discover the 8k + 6k and 10k + 4k Amazing splits at zero Value OP and the 12k Amazing 1-for-1 at 2k Value OP without a target or exact receive basket. Verify the leading offers give BIA by itself, and strict receive demand excludes the ad with an unknown-demand add. Verify the exact-basket RAP-only add exception and that an unavailable inventory yields an ad-only basket without receive UAIDs.
-- [ ] Replay the same ranked offers with confirmed, missing, flagged, and unavailable UAID evidence. Verify that the verdict, ranking, and OP stay fixed and that any copy-specific execution note appears at the end.
-- [ ] Replay the reported inventory failures. A successful owfang observation followed by 403 retains dated, conditional evidence. A xevokr lookup that never succeeds supplies no verified copies. Cover missing copies after a successful fresh refresh, duplicate UAIDs, holds, repeated quantities, stale ads, proof 429, demand timeout, and bounded continuation or truncation.
+- [ ] Replay stale ads, inventory 403s, proof 429s, and demand timeouts. Verify that a previously successful lookup can supply dated evidence and that healthy providers can still return results when another provider fails.
 - [ ] Verify regressions with `node tools/mcp/server.test.mjs`. Run `node tools/mcp/search-limiteds.test.mjs` for search changes and `npm.cmd test --prefix tools/mcp` for shared MCP changes. Use a focused public smoke check for newly used upstream behavior. The live market can return different partners than the replay fixture.
 - [ ] Compare with the recorded baseline. Verify that inventory-first needs no manual target seeding or per-add inventory calls, proof images are limited to the shortlist, and saved calls do not hide viable fixtures or source gaps. Log the timings and call counts from both runs.
 
