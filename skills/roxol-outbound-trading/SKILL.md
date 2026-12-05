@@ -25,6 +25,8 @@ description: Find and rank Roblox Limiteds offers for manual review. Use when a 
 
 ## Review comparable proofs
 
+- Keep every screenshot you open in Roxol's proof cache, including different trade shapes, outliers, and cropped screenshots. The image tool archives opens. If you can submit a verified review, save the readable terms of every clearly completed trade you review, even when it has no bearing on the current offer. Reuse cached evidence across requests.
+
 1. **Screen the indexed or parsed data.** Start with `comparableOverpay` from trade context and expand with `get_trade_proofs` when more close comps could matter. Deduplicate trades, align direction and price basis, and use comparable records with usable terms to estimate a typical overpay or lowball range and shortlist the closest trades. Keep direct and nearby samples distinct. When reporting the preliminary range, label it as indexed or parsed and give its sample size.
 2. **Reuse reviewed records and open new or disputed proofs.** Reuse a reviewed record if its terms support the ranking, opening offer, or maximum overpay. Open the original with `get_trade_proof_image` when the proof has no review or its terms materially conflict. Check both baskets, quantities, direction, completion status, Robux, and fee labels. Save new reviews when the review tool is available. Exclude proofs with unresolved material gaps and recalculate the range from usable records. Attribute caption-only claims as trader reports.
 

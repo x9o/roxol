@@ -58,6 +58,8 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   t.after(() => rm(directory, { recursive: true, force: true }));
   const postId = "1450000000000000000";
   const attachment = `discord-attachment:${postId}:1500000000000000001`;
+  const referencePost = "1450000000000000001";
+  const referenceImage = `discord-attachment:${referencePost}:1500000000000000002`;
   const bytes = Buffer.from("89504e470d0a1a0a", "hex");
   const imageUrl = "https://cdn.discordapp.com/attachments/535250426061258753/1500000000000000001/proof.png";
   const postedAt = new Date().toISOString();
@@ -83,6 +85,7 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   let imageReads = 0;
   await start(async (id) => {
     imageReads++;
+    if (id === referenceImage) return { mime: "png", bytes, postedAt, itemKeys: ["asset:42"], content: "Reference only" };
     return id === attachment ? { mime: "png", bytes, imageUrl, postedAt } : null;
   });
   const reviewer = await connect(proofEnv.ROXOL_PROOF_REVIEW_TOKEN);
@@ -98,6 +101,8 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   const results = await Promise.all([submit(reviewer), submit(reviewer)]);
   assert.deepEqual(results.map(({ structuredContent }) => structuredContent.status).sort(), ["already_reviewed", "saved"]);
   assert.equal(imageReads, 1);
+  const opened = await untrusted.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
+  assert.equal(opened.structuredContent.archiveStatus, "saved");
   await reviewer.close();
   await untrusted.close();
   await new Promise((resolve) => server.close(resolve));
@@ -116,6 +121,12 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   }
   const image = await reader.callTool({ name: "get_trade_proof_image", arguments: { attachment } });
   assert.equal(image.content[0].data, bytes.toString("base64"));
+  const reference = await reader.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
+  assert.equal(reference.content[0].data, bytes.toString("base64"));
+  const search = cacheProofSearch(async () => ({ status: "unavailable" }), stored);
+  const lookup = await tradeProofs(stored.proofs, { kind: "asset", id: "42" }, { page: 1, limit: 10 }, search);
+  assert.equal(lookup.records.find(({ postId }) => postId === referencePost).content, "Reference only");
+  assert.ok(!stored.proofs.byItem.get("asset:42").some(({ postId }) => postId === referencePost));
 
   const proofRecords = new Map([[postId, stored.proofs.byItem.get("asset:42")[0]]]);
   const side = (id) => ({ robux: 0, items: [{ item: `asset:${id}`, quantity: 1 }] });

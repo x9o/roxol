@@ -17,13 +17,19 @@ export function createDiscordProofClient(env = process.env, {
   const refreshing = new Map();
   const unavailable = (reason) => ({ source: proofOrigin.url, status: "unavailable", reason });
 
-  function attachmentReferences(post, terms) {
+  function rememberAttachment(reference, image, itemKey) {
+    const itemKeys = [...new Set([...(images.get(reference)?.itemKeys ?? []), ...(image.itemKeys ?? []),
+      ...(itemKey ? [itemKey] : [])])];
+    images.delete(reference);
+    images.set(reference, { ...image, itemKeys });
+    if (images.size > 4000) images.delete(images.keys().next().value);
+  }
+
+  function attachmentReferences(post, terms, itemKey) {
     return [...new Set(post.attachments.map((url) => {
       const [, , , attachmentId] = discordAttachmentKey(url).split("/");
       const reference = `discord-attachment:${post.postId}:${attachmentId}`;
-      images.delete(reference);
-      images.set(reference, { url, terms, postedAt: post.postedAt });
-      if (images.size > 4000) images.delete(images.keys().next().value);
+      rememberAttachment(reference, { url, terms, postedAt: post.postedAt, content: post.content }, itemKey);
       return reference;
     }))];
   }
@@ -50,7 +56,7 @@ export function createDiscordProofClient(env = process.env, {
       const read = await searchWindow(bounds);
       const { records, ...details } = read;
       const matched = matchingPosts(records, terms)
-        .map((post) => ({ ...post, attachments: attachmentReferences(post, terms) }));
+        .map((post) => ({ ...post, attachments: attachmentReferences(post, terms, targets.keyOf(item)) }));
       return { ...details, records: matched, count: matched.length };
     };
     const result = await (cacheMs ? market.cached(results, key) || market.remember(results, key, lookup(), 80,
@@ -68,9 +74,9 @@ export function createDiscordProofClient(env = process.env, {
     if (!discordAttachment.test(reference)) return null;
     const known = images.get(reference);
     if (!known) return null;
-    const download = ({ url, postedAt }) => downloadProofImage(url, { credentials: "omit", redirect: "error",
+    const download = ({ url, postedAt, content, itemKeys }) => downloadProofImage(url, { credentials: "omit", redirect: "error",
       signal: AbortSignal.timeout(8_000) }, request)
-      .then((image) => image && { ...image, imageUrl: url, postedAt }).catch(() => null);
+      .then((image) => image && { ...image, imageUrl: url, postedAt, content, itemKeys }).catch(() => null);
     const image = await download(known);
     if (image) return image;
 
@@ -86,14 +92,15 @@ export function createDiscordProofClient(env = process.env, {
     return refreshed && refreshed.url !== known.url ? download(refreshed) : null;
   }
 
-  function restoreAttachments({ records, searches }) {
+  function restoreAttachments({ records, searches }, item) {
     for (const post of records) {
       for (const { attachment, imageUrl } of post.attachmentLinks ?? []) {
         const [, , , attachmentId] = (discordAttachmentKey(imageUrl) ?? "").split("/");
         if (attachment !== `discord-attachment:${post.postId}:${attachmentId}` ||
-            !discordAttachment.test(attachment) || images.has(attachment)) continue;
-        images.set(attachment, { url: imageUrl, postedAt: post.postedAt, terms: searches.map(({ term }) => term) });
-        if (images.size > 4000) images.delete(images.keys().next().value);
+            !discordAttachment.test(attachment)) continue;
+        const details = images.get(attachment) ?? { url: imageUrl, postedAt: post.postedAt, content: post.content,
+          terms: searches.map(({ term }) => term) };
+        rememberAttachment(attachment, details, item && targets.keyOf(item));
       }
     }
   }

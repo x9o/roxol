@@ -35,6 +35,7 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Reuse reviewed proof terms and original screenshots across MCP clients, restrict review submissions to authenticated reviewers, and refresh both trading skill packages. Recalculate OP from proof baskets with the applicable pricing basis.
 - [x] Fetch only the new Discord search window on hourly refresh, merge new posts with cached evidence, and keep the checkpoint on incomplete refreshes.
 - [x] Use the full eligible 30-day proof sample in trade context.
+- [x] Archive every opened proof screenshot under its attachment ID so it is reusable even when it does not qualify for the current OP benchmark.
 
 ### `get_copy_history`
 

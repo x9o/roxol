@@ -387,9 +387,19 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
   const recentFirst = (a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "") || b.postId.localeCompare(a.postId);
 
   const { records: liveRecords = [], count: providerCount, ...provider } = discord;
+  const discovered = new Map(liveRecords.map((record) => [record.postId, record]));
+  for (const target of [item, ...equivalents]) {
+    for (const archive of readLiveProofs.archivedPosts?.(target) ?? []) {
+      const post = discovered.get(archive.postId);
+      const images = [...(post?.archivedImages ?? []), ...archive.archivedImages];
+      discovered.set(archive.postId, { ...archive, ...post,
+        attachments: [...new Set([...(post?.attachments ?? []), ...archive.attachments])],
+        archivedImages: [...new Map(images.map((entry) => [entry.attachment, entry])).values()] });
+    }
+  }
   let result;
   let records;
-  if (liveRecords.length || discord.status === "ok" && !reviewed.length && !indexed.size) {
+  if (discovered.size || discord.status === "ok" && !reviewed.length && !indexed.size) {
     const posts = new Map();
     for (const record of reviewed) {
       if (!posts.has(record.postId)) posts.set(record.postId, { postedAt: proofTime(record), ...record });
@@ -397,7 +407,7 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
     for (const record of indexed.values()) {
       if (!posts.has(record.postId)) posts.set(record.postId, record);
     }
-    for (const record of liveRecords) {
+    for (const record of discovered.values()) {
       if (posts.get(record.postId)?.attachments) continue;
       const reviewed = posts.get(record.postId);
       posts.set(record.postId, { ...record, ...(reviewed?.baskets ? { reviewed } : {}) });

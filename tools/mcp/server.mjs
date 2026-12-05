@@ -169,7 +169,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
       return { instanceId, ...result };
     });
   server.registerTool("get_trade_proof_image", {
-    description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,
+    description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Roxol saves opened screenshots for future use. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,
     inputSchema: z.strictObject({ attachment: proofAttachment.describe("Attachment reference from get_trade_proofs.") }),
     annotations,
   }, async ({ attachment }) => {
@@ -181,7 +181,8 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
 
     const mimeType = `image/${image.mime}`;
     return { content: [{ type: "image", data: image.bytes.toString("base64"), mimeType }],
-      structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}) } };
+      structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}),
+        ...(image.archiveStatus ? { archiveStatus: image.archiveStatus } : {}) } };
   });
   if (recordReview) {
     server.registerTool("record_reviewed_proof", {

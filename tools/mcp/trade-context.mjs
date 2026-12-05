@@ -154,6 +154,7 @@ function addProofDetails(row, proofs) {
     post.reviewed = reviewed;
   }
   if (row.screenshots) post.screenshots = row.screenshots;
+  if (row.archivedImages) post.archivedImages = row.archivedImages;
 }
 
 function addProofs(result, proofs, proofRecords, ref) {
