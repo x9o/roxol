@@ -171,7 +171,8 @@ The inbound skill uses the [shared item profile](#3-build-the-shared-item-assess
    - [ ] Update and verify the outbound skill and ZIP against the new MCP mode when it ships.
    - [x] Add enriched inventory scans with stable pagination, discovery by known demand tier, and demand checks for exact receive baskets.
    - [x] Add inventory-first partner discovery, trader-side demand and direction filters, automatic receive baskets, and advertised basket fit checks.
-   - [ ] Verify shortlisted copies and ads, improve partial-result handling, and reduce proof review work.
+   - [ ] Refresh relevant ads, improve partial-result handling, and reduce proof review work.
+   - [ ] Check exact UAIDs after the verdict, ranking, and OP are final. Put any copy-specific execution finding in a final footnote.
    - [ ] Replay the Morteamori scenario and verify existing outbound modes with the packaged skill.
 
 ## 6. Test and optimize
