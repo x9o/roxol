@@ -37,6 +37,7 @@ export async function openProofCache(directory, imported, now = Date.now) {
   const searchDir = path.join(directory, "searches");
   const reviewDir = path.join(directory, "reviews");
   const imageDir = path.join(directory, "images");
+  const transcriptDir = path.join(directory, "transcripts");
   const searches = new Map();
   const reviews = new Map();
   const archived = new Map();
@@ -48,7 +49,7 @@ export async function openProofCache(directory, imported, now = Date.now) {
 
   function addReview(review) {
     const { image, ...record } = review;
-    reviews.set(record.postId, record.attachment);
+    reviews.set(record.postId, record);
     const previous = proofs.records.filter(({ postId }) => postId === record.postId);
     if (previous.length) {
       for (const old of previous) {
@@ -67,59 +68,56 @@ export async function openProofCache(directory, imported, now = Date.now) {
   for await (const entry of readEntries(searchDir, /^(asset|bundle)-[1-9]\d{0,19}\.json$/)) {
     searches.set(targets.keyOf(entry.item), entry);
   }
-  for await (const review of readEntries(reviewDir, /^\d{17,20}\.json$/)) addReview(review);
+  for await (const review of readEntries(reviewDir, /^\d{17,20}\.json$/)) {
+    const { image, ...record } = review;
+    if (image !== undefined) await writeJson(path.join(reviewDir, `${record.postId}.json`), record);
+    addReview(record);
+  }
 
-  function indexArchive(entry) {
+  function indexTranscript(entry) {
     archived.set(entry.attachment, entry);
     for (const key of entry.itemKeys) {
       if (!archivedByItem.has(key)) archivedByItem.set(key, new Map());
       archivedByItem.get(key).set(entry.attachment, entry);
     }
   }
-  for await (const entry of readEntries(imageDir, /^\d{17,20}-\d{17,20}\.json$/)) indexArchive(entry);
+  for await (const entry of readEntries(transcriptDir, /^\d{17,20}-\d{17,20}\.json$/)) indexTranscript(entry);
 
-  async function archiveImage(attachment, image) {
-    const match = discordAttachment.exec(attachment);
-    if (!match || archived.has(attachment)) return false;
-    const [, postId, attachmentId] = match;
-    const file = path.join(imageDir, `${postId}-${attachmentId}`);
-    const staged = file + "." + randomUUID() + ".tmp";
-    const { mime, imageUrl, postedAt, content, notes, itemKeys = [] } = image;
-    const entry = { attachment, postId, mime, imageUrl, postedAt, content, notes, itemKeys, openedAt: new Date(now()).toISOString() };
-    try {
-      await writeFile(staged, image.bytes, { flag: "wx" });
-      await rename(staged, file + ".bin");
-      await writeJson(file + ".json", entry);
-    } finally {
-      await rm(staged, { force: true });
-    }
-    indexArchive(entry);
-    return true;
-  }
-
-  async function readArchivedImage(attachment) {
-    const entry = archived.get(attachment);
-    if (!entry) return null;
+  async function saveTranscript(attachment, { postedAt, imageUrl, itemKeys = [] }, notes, completed) {
     const [, postId, attachmentId] = discordAttachment.exec(attachment);
-    try {
-      const bytes = await readFile(path.join(imageDir, `${postId}-${attachmentId}.bin`));
-      return { bytes, ...entry };
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      archived.delete(attachment);
-      for (const key of entry.itemKeys) archivedByItem.get(key)?.delete(attachment);
-      return null;
-    }
+    const previous = archived.get(attachment);
+    const entry = { attachment, postId, postedAt, imageUrl, notes, completed,
+      itemKeys: [...new Set([...(previous?.itemKeys ?? []), ...itemKeys])] };
+    await writeJson(path.join(transcriptDir, `${postId}-${attachmentId}.json`), entry);
+    indexTranscript(entry);
   }
 
-  function archivedPosts(item) {
+  // Carry forward text from the earlier cache format before removing its generated image copies.
+  for await (const entry of readEntries(imageDir, /^\d{17,20}-\d{17,20}\.json$/)) {
+    if (entry.notes && !archived.has(entry.attachment)) {
+      await saveTranscript(entry.attachment, entry, entry.notes, null);
+    }
+  }
+  const oldImageFiles = (await readdir(imageDir)).filter((name) =>
+    /^\d{17,20}-\d{17,20}(?:\.bin|\.json|(?:\.json)?\.[0-9a-f-]{36}\.tmp)$/.test(name));
+  await Promise.all(oldImageFiles.map((name) => rm(path.join(imageDir, name), { force: true })));
+
+  function readTranscript(attachment) {
+    const match = discordAttachment.exec(attachment);
+    if (!match) return null;
+    const review = reviews.get(match[1]);
+    const reference = archived.get(attachment);
+    return review?.attachment === attachment ? { ...reference, ...review } : reference ?? null;
+  }
+
+  function transcriptPosts(item) {
     const posts = new Map();
     for (const entry of archivedByItem.get(targets.keyOf(item))?.values() ?? []) {
-      const { postId, postedAt, content, attachment, notes, openedAt } = entry;
-      if (!posts.has(postId)) posts.set(postId, { postId, postedAt, content, attachments: [], archivedImages: [] });
+      const { postId, postedAt, attachment, notes, completed } = entry;
+      if (!posts.has(postId)) posts.set(postId, { postId, postedAt, attachments: [], transcripts: [] });
       const post = posts.get(postId);
       post.attachments.push(attachment);
-      post.archivedImages.push({ attachment, openedAt, ...(notes ? { notes } : {}) });
+      post.transcripts.push({ attachment, notes, completed });
     }
     return [...posts.values()];
   }
@@ -131,24 +129,29 @@ export async function openProofCache(directory, imported, now = Date.now) {
     return entry;
   }
 
-  async function recordReview({ attachment, completedAtReported, offsetMinutes, baskets, robux, robuxBasis, tradeId },
-    readImage) {
+  async function recordReview({ attachment, completed, notes, completedAtReported, offsetMinutes, baskets, robux, robuxBasis, tradeId },
+    readEvidence) {
     const [, postId] = attachment.split(":");
+    const evidence = readEvidence(attachment);
+    const verified = completed === true && baskets && robux && robuxBasis;
+    if (!verified) {
+      if (!evidence) return { status: "image_not_opened", postId };
+      await saveTranscript(attachment, evidence, notes, completed);
+      return { status: "transcript_saved", postId };
+    }
     if (reviews.has(postId)) return { status: "already_reviewed", postId };
+    if (!evidence) return { status: "image_not_opened", postId };
     if (pendingReviews.has(postId)) {
       const result = await pendingReviews.get(postId);
       return result.status === "saved" ? { status: "already_reviewed", postId } : result;
     }
     const pending = (async () => {
-      const image = await readImage(attachment);
-      if (!image) return { status: "image_unavailable", postId };
-      const evidenceSha256 = [createHash("sha256").update(image.bytes).digest("hex")];
       const review = { postId, attachment, source: `${proofOrigin.url}/${postId}`,
-        postedAt: image.postedAt ?? new Date(Number((BigInt(postId) >> 22n) + 1420070400000n)).toISOString(),
-        reviewedAt: new Date(now()).toISOString(), ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}),
+        postedAt: evidence.postedAt ?? new Date(Number((BigInt(postId) >> 22n) + 1420070400000n)).toISOString(),
+        reviewedAt: new Date(now()).toISOString(), ...(evidence.imageUrl ? { imageUrl: evidence.imageUrl } : {}),
         completedAtReported, offsetMinutes: offsetMinutes ?? null, baskets, robux, robuxBasis, tradeId,
-        evidenceSha256, afterFees: proofRobux(baskets, robux.map((amount) => ({ amount, basis: robuxBasis }))),
-        ...(archived.has(attachment) ? {} : { image: { mime: image.mime, base64: image.bytes.toString("base64") } }) };
+        ...(notes ? { notes } : {}), evidenceSha256: evidence.evidenceSha256,
+        afterFees: proofRobux(baskets, robux.map((amount) => ({ amount, basis: robuxBasis }))) };
       await writeJson(path.join(reviewDir, `${postId}.json`), review);
       addReview(review);
       return { status: "saved", postId };
@@ -157,15 +160,8 @@ export async function openProofCache(directory, imported, now = Date.now) {
     return pending;
   }
 
-  async function readReviewedImage(attachment) {
-    const [, postId] = attachment.split(":");
-    if (reviews.get(postId) !== attachment) return null;
-    const { image, imageUrl } = JSON.parse(await readFile(path.join(reviewDir, `${postId}.json`), "utf8"));
-    return image ? { mime: image.mime, bytes: Buffer.from(image.base64, "base64"), imageUrl } : readArchivedImage(attachment);
-  }
-
   return { get proofs() { return imported || reviews.size ? proofs : null; },
-    searches, saveSearch, recordReview, readReviewedImage, archiveImage, readArchivedImage, archivedPosts };
+    searches, saveSearch, recordReview, readTranscript, transcriptPosts };
 }
 
 export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = hour } = {}) {
@@ -173,6 +169,7 @@ export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = 
   const pending = new Map();
   const retry = new Map();
   const pendingImages = new Map();
+  const opened = new Map();
   let stopped = false;
   let refreshing = false;
 
@@ -245,28 +242,27 @@ export function cacheProofSearch(readLive, store, { now = Date.now, refreshMs = 
   }
 
   async function readImage(attachment) {
-    const saved = await store.readArchivedImage(attachment) ?? await store.readReviewedImage(attachment);
-    if (!saved) {
-      if (!pendingImages.has(attachment)) {
-        const pending = (async () => {
-          const image = await readLive.readImage?.(attachment);
-          if (!image) return null;
-          try {
-            await store.archiveImage(attachment, image);
-            return { ...image, archiveStatus: "saved" };
-          } catch (error) {
-            console.error("Could not archive Roxol proof image:", error.code ?? error.name);
-            return { ...image, archiveStatus: "failed" };
-          }
-        })().finally(() => pendingImages.delete(attachment));
-        pendingImages.set(attachment, pending);
-      }
-      return pendingImages.get(attachment);
+    if (!pendingImages.has(attachment)) {
+      const pending = (async () => {
+        const image = await readLive.readImage?.(attachment);
+        if (!image) return null;
+        const { postedAt, imageUrl, itemKeys } = image;
+        const evidenceSha256 = [createHash("sha256").update(image.bytes).digest("hex")];
+        opened.delete(attachment);
+        opened.set(attachment, { postedAt, imageUrl, itemKeys, evidenceSha256, expires: now() + 30 * minute });
+        if (opened.size > 128) opened.delete(opened.keys().next().value);
+        return image;
+      })().finally(() => pendingImages.delete(attachment));
+      pendingImages.set(attachment, pending);
     }
-    const current = readLive.attachmentUrl?.(attachment) ?? saved.imageUrl;
-    const expiry = current && new URL(current).searchParams.get("ex");
-    const expired = /^[0-9a-f]+$/i.test(expiry ?? "") && parseInt(expiry, 16) * 1000 <= now();
-    return { ...saved, imageUrl: expired ? undefined : current, archiveStatus: "saved" };
+    return pendingImages.get(attachment);
   }
-  return Object.assign(read, { readImage, archivedPosts: store.archivedPosts, refreshActive, stop: () => { stopped = true; } });
+
+  function readEvidence(attachment) {
+    const evidence = opened.get(attachment);
+    return evidence?.expires > now() ? evidence : null;
+  }
+
+  return Object.assign(read, { readImage, readEvidence, readTranscript: store.readTranscript,
+    transcriptPosts: store.transcriptPosts, refreshActive, stop: () => { stopped = true; } });
 }

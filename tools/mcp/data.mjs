@@ -389,12 +389,12 @@ export async function tradeProofs(proofs, item, { page, limit, inferKind, itemNa
   const { records: liveRecords = [], count: providerCount, ...provider } = discord;
   const discovered = new Map(liveRecords.map((record) => [record.postId, record]));
   for (const target of [item, ...equivalents]) {
-    for (const archive of readLiveProofs.archivedPosts?.(target) ?? []) {
-      const post = discovered.get(archive.postId);
-      const images = [...(post?.archivedImages ?? []), ...archive.archivedImages];
-      discovered.set(archive.postId, { ...archive, ...post,
-        attachments: [...new Set([...(post?.attachments ?? []), ...archive.attachments])],
-        archivedImages: [...new Map(images.map((entry) => [entry.attachment, entry])).values()] });
+    for (const cached of readLiveProofs.transcriptPosts?.(target) ?? []) {
+      const post = discovered.get(cached.postId);
+      const transcripts = [...(post?.transcripts ?? []), ...cached.transcripts];
+      discovered.set(cached.postId, { ...cached, ...post,
+        attachments: [...new Set([...(post?.attachments ?? []), ...cached.attachments])],
+        transcripts: [...new Map(transcripts.map((entry) => [entry.attachment, entry])).values()] });
     }
   }
   let result;

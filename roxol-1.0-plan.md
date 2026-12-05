@@ -32,10 +32,10 @@ Automate trade research, evaluation, and discovery while keeping trade execution
 - [x] Deduplicate the same trade across separate posts and screenshots before aggregating comparables.
 - [x] Return median OP, OP range, and lowball frequency in MCP proof results.
 - [x] Persist Discord proof search results, refresh recently used items hourly, and retain the last usable snapshot on refresh failure.
-- [x] Reuse reviewed proof terms and original screenshots across MCP clients, restrict review submissions to authenticated reviewers, and refresh both trading skill packages. Recalculate OP from proof baskets with the applicable pricing basis.
+- [x] Reuse reviewed proof terms across MCP clients, restrict review submissions to authenticated reviewers, and refresh both trading skill packages. Recalculate OP from proof baskets with the applicable pricing basis.
 - [x] Fetch only the new Discord search window on hourly refresh, merge new posts with cached evidence, and keep the checkpoint on incomplete refreshes.
 - [x] Use the full eligible 30-day proof sample in trade context.
-- [x] Archive every opened proof screenshot under its attachment ID so it is reusable even when it does not qualify for the current OP benchmark.
+- [x] Check cached proof transcripts before opening images. Save what the assistant reads, including reference-only proofs, and keep only text in the proof cache. Migrate old cached screenshots to their existing text records.
 
 ### `get_copy_history`
 

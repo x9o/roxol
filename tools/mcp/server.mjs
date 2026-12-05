@@ -47,14 +47,17 @@ const reviewBasket = z.array(z.strictObject({ ...target, quantity: z.number().in
 const robuxAmount = z.number().int().nonnegative().nullable();
 const proofReviewInput = z.strictObject({
   attachment: z.string().regex(discordAttachment),
-  completed: z.literal(true),
-  completedAtReported: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable(),
+  completed: z.boolean().nullable(),
+  notes: z.string().trim().min(1).max(6000).optional(),
+  completedAtReported: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable().default(null),
   offsetMinutes: z.number().int().min(-720).max(840).optional(),
-  baskets: z.tuple([reviewBasket, reviewBasket]),
-  robux: z.tuple([robuxAmount, robuxAmount]),
-  robuxBasis: z.enum(["offered", "after_fee", "unknown"]),
+  baskets: z.tuple([reviewBasket, reviewBasket]).optional(),
+  robux: z.tuple([robuxAmount, robuxAmount]).optional(),
+  robuxBasis: z.enum(["offered", "after_fee", "unknown"]).optional(),
   tradeId: id.optional(),
-});
+}).refine(({ completed, notes, baskets, robux, robuxBasis }) =>
+  Boolean(notes || completed === true && baskets && robux && robuxBasis),
+  "Provide what you read as notes or provide all structured terms for a completed trade.");
 const credentialDigest = (secret) => createHash("sha256").update(secret).digest();
 
 function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscussions, recordReview) {
@@ -62,7 +65,7 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
     instructions: "Find item IDs with find_items. Source statuses and timestamps describe each provider independently. " +
       `RoUtility trades are ownership-transfer observations. In user-facing answers, refer to user-reported proof posts as proofed trades from the ${proofOrigin.name}. ` +
       proofLinkInstructions + " " +
-      "Reuse reviewed proof records for comparable trade evidence. When reviewing a new proof, open its attachment with get_trade_proof_image and read both offers and any Robux. If record_reviewed_proof is available, submit the verified terms of completed public proofs for reuse. Leave any null fee-adjusted result unknown. " +
+      "Check saved proof transcripts and reviewed terms first. Open an attachment only if its saved text is absent or cannot resolve a material question. After reading a new screenshot, immediately submit what you read with record_reviewed_proof if available, even when completion is unclear or the trade is irrelevant. Roxol stores text. " +
       "Prices and history use Robux unless a field explicitly names another currency.",
   });
 
@@ -169,10 +172,16 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
       return { instanceId, ...result };
     });
   server.registerTool("get_trade_proof_image", {
-    description: `View one original screenshot from a proofed trade posted in the ${proofOrigin.name}. Pass an attachment reference returned by get_trade_proofs. Roxol saves opened screenshots for future use. Returns the picture as MCP image content and, when available, an imageUrl to link directly to the screenshot.`,
-    inputSchema: z.strictObject({ attachment: proofAttachment.describe("Attachment reference from get_trade_proofs.") }),
+    description: `Read the saved transcript for one proofed trade from the ${proofOrigin.name}, or retrieve the original screenshot if no text is saved. Use original only to resolve a material issue the saved text cannot answer. Roxol does not store the image.`,
+    inputSchema: z.strictObject({ attachment: proofAttachment.describe("Attachment reference from get_trade_proofs."),
+      original: z.boolean().default(false) }),
     annotations,
-  }, async ({ attachment }) => {
+  }, async ({ attachment, original }) => {
+    const transcript = !original && readLiveProofs.readTranscript?.(attachment);
+    if (transcript) {
+      const data = { status: "ok", attachment, transcript };
+      return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+    }
     const image = await readLiveProofs.readImage?.(attachment).catch(() => null);
     if (!image) {
       return { content: [{ type: "text", text: "Roxol could not retrieve this image. Run get_trade_proofs again to refresh the attachment reference and try again." }],
@@ -181,21 +190,21 @@ function createMcp(proofs, readLiveProofs, proofOptions, instanceId, readDiscuss
 
     const mimeType = `image/${image.mime}`;
     return { content: [{ type: "image", data: image.bytes.toString("base64"), mimeType }],
-      structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}),
-        ...(image.archiveStatus ? { archiveStatus: image.archiveStatus } : {}) } };
+      structuredContent: { attachment, status: "ok", mimeType, ...(image.imageUrl ? { imageUrl: image.imageUrl } : {}) } };
   });
   if (recordReview) {
     server.registerTool("record_reviewed_proof", {
-      description: "Save the visually verified terms of one completed public Roxol Discord proof for reuse by other MCP clients. " +
-        "Open the attachment with get_trade_proof_image and confirm completion before submitting. Keep both baskets and Robux in the same order. " +
+      description: "Save text read from a public Roxol Discord screenshot for future requests, even if it is irrelevant to the current trade. " +
+        "After opening the screenshot, submit the visible terms as notes with completed set to true, false, or null when unclear. " +
+        "For a completed trade, include the structured baskets and Robux when readable so Roxol can calculate OP. Keep those arrays in the same order. " +
         "Use null for an unknown Robux amount or completion date, and unknown for an unclear fee basis. Never substitute the post date for the completion date. " +
-        "Repeated submissions for the same post keep the first review.",
+        "Repeated verified submissions for the same post keep the first review.",
       inputSchema: proofReviewInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async (args) => {
-      const result = await recordReview(args, readLiveProofs.readImage);
+      const result = await recordReview(args, readLiveProofs.readEvidence);
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result,
-        ...(result.status === "image_unavailable" ? { isError: true } : {}) };
+        ...(result.status === "image_not_opened" ? { isError: true } : {}) };
     });
   }
   return server;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -102,7 +102,12 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
   assert.deepEqual(results.map(({ structuredContent }) => structuredContent.status).sort(), ["already_reviewed", "saved"]);
   assert.equal(imageReads, 1);
   const opened = await untrusted.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
-  assert.equal(opened.structuredContent.archiveStatus, "saved");
+  assert.equal(opened.content[0].type, "image");
+  const submitted = await reviewer.callTool({ name: tool, arguments: {
+    attachment: referenceImage, completed: null, notes: "Reference only",
+  } });
+  assert.equal(submitted.structuredContent.status, "transcript_saved");
+  assert.equal(imageReads, 2);
   await reviewer.close();
   await untrusted.close();
   await new Promise((resolve) => server.close(resolve));
@@ -120,13 +125,16 @@ test("only a trusted MCP client can save reviews and later clients can reuse the
     assert.deepEqual(data.records[0].afterFees.netRobux, [35, -50]);
   }
   const image = await reader.callTool({ name: "get_trade_proof_image", arguments: { attachment } });
-  assert.equal(image.content[0].data, bytes.toString("base64"));
+  assert.deepEqual(image.structuredContent.transcript.robux, [0, 50]);
   const reference = await reader.callTool({ name: "get_trade_proof_image", arguments: { attachment: referenceImage } });
-  assert.equal(reference.content[0].data, bytes.toString("base64"));
+  assert.equal(reference.structuredContent.transcript.notes, "Reference only");
+  assert.equal(reference.content[0].type, "text");
   const search = cacheProofSearch(async () => ({ status: "unavailable" }), stored);
   const lookup = await tradeProofs(stored.proofs, { kind: "asset", id: "42" }, { page: 1, limit: 10 }, search);
-  assert.equal(lookup.records.find(({ postId }) => postId === referencePost).content, "Reference only");
+  assert.equal(lookup.records.find(({ postId }) => postId === referencePost).transcripts[0].notes, "Reference only");
   assert.ok(!stored.proofs.byItem.get("asset:42").some(({ postId }) => postId === referencePost));
+  assert.deepEqual(await readdir(path.join(directory, "images")), []);
+  assert.equal(JSON.parse(await readFile(path.join(directory, "reviews", `${postId}.json`), "utf8")).image, undefined);
 
   const proofRecords = new Map([[postId, stored.proofs.byItem.get("asset:42")[0]]]);
   const side = (id) => ({ robux: 0, items: [{ item: `asset:${id}`, quantity: 1 }] });
